@@ -10,6 +10,11 @@ interface PulseData {
     savingsContributions: number
     pendingTransactions: number
   }
+  budgetStatus: {
+    totalBudgeted: number
+    totalSpent: number
+    percentUsed: number
+  }
 }
 
 interface Transaction {
@@ -21,8 +26,25 @@ interface Transaction {
   categoryName: string | null
 }
 
+interface BudgetCategorySummary {
+  id: string
+  name: string
+  icon: string | null
+  budgetAmount: number
+  spent: number
+  percentUsed: number
+}
+
+interface BudgetSummaryResponse {
+  month: string
+  categories: BudgetCategorySummary[]
+}
+
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
 const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
+const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
+  params: { month: new Date().toISOString().slice(0, 7) },
+})
 
 const showAddModal = ref(false)
 const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
@@ -42,12 +64,19 @@ async function handleAddTransaction(form: {
 }
 
 function formatMoney(value: number) {
-  return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(value)
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
 }
 
 function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })
+  return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
+
+const categoriesNearLimit = computed(() =>
+  (budgetSummary.value?.categories ?? [])
+    .filter(category => category.budgetAmount > 0)
+    .sort((a, b) => b.percentUsed - a.percentUsed)
+    .slice(0, 3),
+)
 </script>
 
 <template>
@@ -58,6 +87,7 @@ function formatDate(dateStr: string) {
         v-if="pulseData"
         :pulse="pulseData.pulse"
         :breakdown="pulseData.breakdown"
+        :budget-status="pulseData.budgetStatus"
         :loading="pulsePending"
       />
       <div v-else-if="pulsePending" class="flex flex-col items-center">
@@ -69,6 +99,41 @@ function formatDate(dateStr: string) {
           <p class="text-gray-400 text-sm text-center px-4">Add a checking account to see your Pulse</p>
         </div>
       </div>
+    </div>
+
+    <!-- Budget snapshot -->
+    <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Budget Snapshot</h2>
+        <NuxtLink to="/budget" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View full budget →
+        </NuxtLink>
+      </div>
+
+      <div v-if="budgetPending" class="space-y-2">
+        <div v-for="i in 3" :key="i" class="h-10 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
+      <div
+        v-else-if="categoriesNearLimit.length > 0"
+        class="divide-y divide-gray-100 dark:divide-gray-800"
+      >
+        <div
+          v-for="category in categoriesNearLimit"
+          :key="category.id"
+          class="py-2 flex items-center justify-between gap-2"
+        >
+          <p class="text-sm font-medium text-gray-900 dark:text-white">
+            <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
+          </p>
+          <p class="text-sm text-gray-600 dark:text-gray-300">
+            {{ formatMoney(category.spent) }} / {{ formatMoney(category.budgetAmount) }}
+            ({{ Math.round(category.percentUsed) }}%)
+          </p>
+        </div>
+      </div>
+      <p v-else class="text-sm text-gray-500 dark:text-gray-400">
+        No budgets configured yet.
+      </p>
     </div>
 
     <!-- Quick action -->

@@ -19,9 +19,11 @@ describe('SimpleFinClient.fetchAccounts', () => {
       const requestedUrl = new URL(fetchMock.mock.calls[0][0] as string)
       const start = Number(requestedUrl.searchParams.get('start-date'))
       const end = Number(requestedUrl.searchParams.get('end-date'))
+      const pending = requestedUrl.searchParams.get('pending')
 
       expect(end).toBe(Math.floor(new Date('2026-03-09T12:00:00.000Z').getTime() / 1000))
       expect(end - start).toBe(90 * 24 * 60 * 60)
+      expect(pending).toBe('1')
     }
     finally {
       vi.useRealTimers()

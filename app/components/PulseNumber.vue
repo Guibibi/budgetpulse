@@ -8,6 +8,11 @@ const props = defineProps<{
     savingsContributions: number
     pendingTransactions: number
   }
+  budgetStatus?: {
+    totalBudgeted: number
+    totalSpent: number
+    percentUsed: number
+  }
   loading?: boolean
 }>()
 
@@ -38,7 +43,7 @@ const bgClasses = computed(() => ({
 }[color.value]))
 
 function formatMoney(value: number) {
-  return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(value)
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
 }
 </script>
 
@@ -107,6 +112,15 @@ function formatMoney(value: number) {
             <div v-if="breakdown.pendingTransactions > 0" class="flex justify-between items-center px-4 py-3">
               <span class="text-sm text-gray-600 dark:text-gray-400">Pending transactions</span>
               <span class="text-sm font-semibold text-orange-500">-{{ formatMoney(breakdown.pendingTransactions) }}</span>
+            </div>
+            <div v-if="budgetStatus && budgetStatus.totalBudgeted > 0" class="flex justify-between items-center px-4 py-3">
+              <span class="text-sm text-gray-600 dark:text-gray-400">
+                Budget status
+              </span>
+              <span class="text-sm font-semibold text-blue-600 dark:text-blue-400">
+                {{ Math.round(budgetStatus.percentUsed) }}% used
+                ({{ formatMoney(budgetStatus.totalSpent) }} / {{ formatMoney(budgetStatus.totalBudgeted) }})
+              </span>
             </div>
             <div class="flex justify-between items-center px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
               <span class="text-sm font-bold text-gray-900 dark:text-white">Your Pulse</span>

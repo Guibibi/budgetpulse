@@ -91,6 +91,9 @@
         <p class="text-gray-700">
           Are you sure you want to delete <strong>{{ deletingAccount?.name }}</strong>? This cannot be undone.
         </p>
+        <p class="mt-2 text-sm text-gray-600">
+          This will also permanently remove transactions and recurring expenses tied to this account, and clear this account from subscriptions.
+        </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
         <div class="flex justify-end gap-2 mt-4">
           <UButton variant="outline" @click="showDeleteModal = false">Cancel</UButton>
@@ -417,6 +420,7 @@ async function deleteAccount() {
   try {
     await $fetch(`/api/accounts/${deletingAccount.value.id}`, { method: 'DELETE' })
     accounts.value = accounts.value.filter((a) => a.id !== deletingAccount.value!.id)
+    await loadSimplefinAccounts()
     showDeleteModal.value = false
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }

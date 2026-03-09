@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { eq, and, isNotNull } from 'drizzle-orm'
+import { eq, and, inArray, isNotNull, desc } from 'drizzle-orm'
 import { useDB } from './db'
 import {
   simplefinConnections,
@@ -17,6 +17,8 @@ export interface SyncResult {
   skipped: number
   categorized: number
 }
+
+const STALE_DATA_DAYS = 14
 
 export async function syncUser(userId: string): Promise<SyncResult> {
   const db = useDB()
@@ -42,23 +44,7 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     // 2. Decrypt the access URL
     const accessUrl = decrypt(connection.accessUrl)
 
-    // 3. Determine start date
-    let startDate: Date
-    if (connection.lastSyncedAt) {
-      startDate = new Date(connection.lastSyncedAt)
-      startDate.setDate(startDate.getDate() - 3) // 3-day overlap buffer
-    }
-    else {
-      startDate = new Date()
-      startDate.setDate(startDate.getDate() - 90) // 90 days ago
-    }
-
-    // 4. Fetch from SimpleFIN
-    const client = new SimpleFinClient(accessUrl)
-    await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
-    const sfResponse = await client.fetchAccounts(startDate)
-
-    // 5. Get mapped BudgetPulse accounts (those with simplefinId set), index by simplefinId
+    // 3. Load mapped BudgetPulse accounts (those with simplefinId set), index by simplefinId
     const mappedAccounts = await db
       .select()
       .from(accounts)
@@ -67,6 +53,81 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     const accountBySimplefinId = new Map(
       mappedAccounts.map(a => [a.simplefinId!, a]),
     )
+
+    if (mappedAccounts.length === 0) {
+      await db
+        .update(simplefinConnections)
+        .set({
+          syncStatus: 'idle',
+          errorMessage: null,
+        })
+        .where(eq(simplefinConnections.id, connection.id))
+      return result
+    }
+
+    // 4. Determine start date
+    // If no SimpleFIN transactions exist yet for mapped accounts, force a 90-day backfill.
+    const mappedAccountIds = mappedAccounts.map(account => account.id)
+    const existingSyncedTxn = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(
+        and(
+          inArray(transactions.accountId, mappedAccountIds),
+          isNotNull(transactions.simplefinId),
+        ),
+      )
+      .limit(1)
+      .get()
+
+    const latestSyncedTxn = await db
+      .select({ date: transactions.date })
+      .from(transactions)
+      .where(
+        and(
+          inArray(transactions.accountId, mappedAccountIds),
+          isNotNull(transactions.simplefinId),
+        ),
+      )
+      .orderBy(desc(transactions.date))
+      .get()
+
+    let startDate: Date
+    if (!existingSyncedTxn) {
+      startDate = new Date()
+      startDate.setDate(startDate.getDate() - 90) // initial backfill window
+    }
+    else if (latestSyncedTxn?.date) {
+      const latestDate = new Date(`${latestSyncedTxn.date}T00:00:00.000Z`)
+      const ageDays = (Date.now() - latestDate.getTime()) / (24 * 60 * 60 * 1000)
+
+      if (ageDays > STALE_DATA_DAYS) {
+        // Upstream may have delayed historical availability; retry with a wider window.
+        startDate = new Date()
+        startDate.setDate(startDate.getDate() - 90)
+      }
+      else if (connection.lastSyncedAt) {
+        startDate = new Date(connection.lastSyncedAt)
+        startDate.setDate(startDate.getDate() - 3) // overlap buffer for dedup safety
+      }
+      else {
+        startDate = new Date()
+        startDate.setDate(startDate.getDate() - 90)
+      }
+    }
+    else if (connection.lastSyncedAt) {
+      startDate = new Date(connection.lastSyncedAt)
+      startDate.setDate(startDate.getDate() - 3) // 3-day overlap buffer
+    }
+    else {
+      startDate = new Date()
+      startDate.setDate(startDate.getDate() - 90) // 90 days ago
+    }
+
+    // 5. Fetch from SimpleFIN
+    const client = new SimpleFinClient(accessUrl)
+    await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
+    const sfResponse = await client.fetchAccounts(startDate)
 
     // 6. Load categorization rules once for batch use
     const rules = await loadRules(userId)

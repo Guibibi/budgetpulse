@@ -230,4 +230,102 @@ describe('sync engine', () => {
 
     expect(duplicateCount).toHaveLength(1)
   })
+
+  it('uses a 90-day backfill when mapped accounts have no previously synced transactions', async () => {
+    await db
+      .update(simplefinConnections)
+      .set({ lastSyncedAt: '2026-03-09T10:00:00.000Z' })
+      .where(eq(simplefinConnections.id, 'conn-sync'))
+
+    await db.insert(accounts).values({
+      id: 'acct-mapped-3',
+      userId: USER_ID,
+      name: 'Mapped Savings',
+      type: 'savings',
+      balance: 0,
+      simplefinId: 'sf-acct-3',
+      visibility: 'private',
+      createdAt: NOW,
+    })
+
+    mocks.fetchAccounts.mockResolvedValue({
+      accounts: [
+        {
+          id: 'sf-acct-3',
+          name: 'Savings',
+          org: { domain: 'bank.example' },
+          currency: 'USD',
+          balance: '20.00',
+          transactions: [],
+        },
+      ],
+    })
+
+    const { syncUser } = await import('../../../server/utils/sync-engine')
+    await syncUser(USER_ID)
+
+    expect(mocks.fetchAccounts).toHaveBeenCalledTimes(1)
+    const startDate = mocks.fetchAccounts.mock.calls[0][0] as Date | undefined
+    expect(startDate).toBeInstanceOf(Date)
+
+    const now = Date.now()
+    const diffDays = (now - startDate!.getTime()) / (24 * 60 * 60 * 1000)
+    expect(diffDays).toBeGreaterThan(89.9)
+    expect(diffDays).toBeLessThan(90.1)
+  })
+
+  it('uses a 90-day backfill when latest synced transaction is stale', async () => {
+    await db
+      .update(simplefinConnections)
+      .set({ lastSyncedAt: '2026-03-09T10:00:00.000Z' })
+      .where(eq(simplefinConnections.id, 'conn-sync'))
+
+    await db.insert(accounts).values({
+      id: 'acct-mapped-4',
+      userId: USER_ID,
+      name: 'Mapped Old Data',
+      type: 'checking',
+      balance: 0,
+      simplefinId: 'sf-acct-4',
+      visibility: 'private',
+      createdAt: NOW,
+    })
+
+    await db.insert(transactions).values({
+      id: 'txn-old',
+      accountId: 'acct-mapped-4',
+      amount: -1234,
+      description: 'Old synced txn',
+      date: '2026-01-15',
+      simplefinId: 'sf-txn-old',
+      isPending: false,
+      isRecurring: false,
+      createdAt: NOW,
+    })
+
+    mocks.fetchAccounts.mockResolvedValue({
+      accounts: [
+        {
+          id: 'sf-acct-4',
+          name: 'Old Data',
+          org: { domain: 'bank.example' },
+          currency: 'USD',
+          balance: '0.00',
+          transactions: [],
+        },
+      ],
+    })
+
+    const { syncUser } = await import('../../../server/utils/sync-engine')
+    await syncUser(USER_ID)
+
+    expect(mocks.fetchAccounts).toHaveBeenCalledTimes(1)
+    const startDate = mocks.fetchAccounts.mock.calls[0][0] as Date | undefined
+    expect(startDate).toBeInstanceOf(Date)
+
+    const now = Date.now()
+    const diffDays = (now - startDate!.getTime()) / (24 * 60 * 60 * 1000)
+    expect(diffDays).toBeGreaterThan(89.9)
+    expect(diffDays).toBeLessThan(90.1)
+  })
 })

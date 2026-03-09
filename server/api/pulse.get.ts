@@ -1,5 +1,5 @@
-import { eq, and, gte, lte, lt, inArray } from 'drizzle-orm'
-import { accounts, recurringExpenses, savingsBuckets, transactions, users } from '../database/schema'
+import { eq, and, gte, lte, lt, inArray, isNotNull, or } from 'drizzle-orm'
+import { accounts, categories, recurringExpenses, savingsBuckets, transactions, users } from '../database/schema'
 import { useDB } from '../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -85,6 +85,46 @@ export default defineEventHandler(async (event) => {
     pendingCents = pendingTxns.reduce((s, t) => s + Math.abs(t.amount), 0)
   }
 
+  // ── Budget status (informational) ────────────────────────────────────────
+  const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
+  const nextMonthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1))
+  const monthStartStr = monthStart.toISOString().slice(0, 10)
+  const nextMonthStartStr = nextMonthStart.toISOString().slice(0, 10)
+
+  const categoryRows = await db
+    .select({ budgetAmount: categories.budgetAmount })
+    .from(categories)
+    .where(
+      dbUser.householdId
+        ? or(
+            eq(categories.userId, dbUser.id),
+            eq(categories.householdId, dbUser.householdId),
+          )
+        : eq(categories.userId, dbUser.id),
+    )
+
+  const totalBudgetedCents = categoryRows.reduce((sum, row) => sum + row.budgetAmount, 0)
+
+  let totalSpentCents = 0
+  if (allAccountIds.length > 0) {
+    const budgetTxns = await db
+      .select({ amount: transactions.amount })
+      .from(transactions)
+      .where(
+        and(
+          inArray(transactions.accountId, allAccountIds),
+          isNotNull(transactions.categoryId),
+          gte(transactions.date, monthStartStr),
+          lt(transactions.date, nextMonthStartStr),
+          lt(transactions.amount, 0),
+        ),
+      )
+
+    totalSpentCents = budgetTxns.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+  }
+
+  const budgetPercentUsed = totalBudgetedCents > 0 ? (totalSpentCents / totalBudgetedCents) * 100 : 0
+
   // ── Pulse calculation ─────────────────────────────────────────────────────
   const pulseCents =
     checkingBalanceCents -
@@ -101,6 +141,11 @@ export default defineEventHandler(async (event) => {
       minDebtPayments: minDebtPaymentsCents / 100,
       savingsContributions: savingsContributionsCents / 100,
       pendingTransactions: pendingCents / 100,
+    },
+    budgetStatus: {
+      totalBudgeted: totalBudgetedCents / 100,
+      totalSpent: totalSpentCents / 100,
+      percentUsed: budgetPercentUsed,
     },
   }
 })

@@ -1,4 +1,4 @@
-import { eq, and, like, gte, lte, desc, count, inArray } from 'drizzle-orm'
+import { eq, and, like, gte, lte, desc, count, inArray, isNull } from 'drizzle-orm'
 import { accounts, transactions, categories } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
@@ -36,7 +36,11 @@ export default defineEventHandler(async (event) => {
   }
 
   if (categoryId && typeof categoryId === 'string') {
-    conditions.push(eq(transactions.categoryId, categoryId))
+    if (categoryId === 'uncategorized') {
+      conditions.push(isNull(transactions.categoryId))
+    } else {
+      conditions.push(eq(transactions.categoryId, categoryId))
+    }
   }
 
   if (startDate && typeof startDate === 'string') {

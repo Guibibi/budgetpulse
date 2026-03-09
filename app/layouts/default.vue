@@ -4,6 +4,7 @@ const route = useRoute()
 
 const navLinks = [
   { label: 'Dashboard', to: '/', icon: 'i-heroicons-home' },
+  { label: 'Budget', to: '/budget', icon: 'i-heroicons-chart-bar-square' },
   { label: 'Transactions', to: '/transactions', icon: 'i-heroicons-arrows-right-left' },
   { label: 'Settings', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
 ]

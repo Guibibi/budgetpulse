@@ -43,6 +43,17 @@
       </div>
     </UCard>
 
+    <div
+      v-if="categoryBudgetContext"
+      class="rounded-lg border border-primary-200 dark:border-primary-900 bg-primary-50/50 dark:bg-primary-950/20 px-4 py-3"
+    >
+      <p class="text-sm text-primary-900 dark:text-primary-200">
+        {{ categoryBudgetContext.name }}:
+        {{ formatDollars(categoryBudgetContext.spent) }} of {{ formatDollars(categoryBudgetContext.budgetAmount) }}
+        used this month ({{ Math.round(categoryBudgetContext.percentUsed) }}%).
+      </p>
+    </div>
+
     <!-- Transaction Table -->
     <UCard>
       <UTable :data="transactions" :columns="columns" :loading="loading">
@@ -148,6 +159,7 @@
 definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
+const route = useRoute()
 
 interface Transaction {
   id: string
@@ -171,6 +183,14 @@ interface Account {
 interface Category {
   id: string
   name: string
+}
+
+interface CategoryBudgetContext {
+  id: string
+  name: string
+  budgetAmount: number
+  spent: number
+  percentUsed: number
 }
 
 const transactions = ref<Transaction[]>([])
@@ -206,12 +226,15 @@ const accountFilterOptions = computed(() => [
 
 const categoryFilterOptions = computed(() => [
   { label: 'All categories', value: '' },
+  { label: 'Uncategorized', value: 'uncategorized' },
   ...categories.value.map((c) => ({ label: c.name, value: c.id })),
 ])
 
 const categorySelectOptions = computed(() =>
   categories.value.map((c) => ({ label: c.name, value: c.id })),
 )
+
+const categoryBudgetContext = ref<CategoryBudgetContext | null>(null)
 
 // Add/Edit modal
 const showModal = ref(false)
@@ -252,7 +275,30 @@ function transactionToForm(tx: Transaction) {
 
 function clearFilters() {
   filters.value = { accountId: '', categoryId: '', startDate: '', endDate: '', search: '' }
+  categoryBudgetContext.value = null
   loadTransactions(1)
+}
+
+async function loadCategoryBudgetContext() {
+  if (!filters.value.categoryId || filters.value.categoryId === 'uncategorized') {
+    categoryBudgetContext.value = null
+    return
+  }
+
+  try {
+    const month = new Date().toISOString().slice(0, 7)
+    const summary = await $fetch<{
+      categories: CategoryBudgetContext[]
+    }>('/api/budgets/summary', {
+      params: { month },
+    })
+
+    categoryBudgetContext.value = summary.categories.find(
+      category => category.id === filters.value.categoryId,
+    ) ?? null
+  } catch {
+    categoryBudgetContext.value = null
+  }
 }
 
 async function loadTransactions(page = currentPage.value) {
@@ -439,9 +485,33 @@ async function deleteTransaction() {
 
 watch(currentPage, (page) => loadTransactions(page))
 
+watch(
+  () => filters.value.categoryId,
+  () => {
+    loadCategoryBudgetContext()
+  },
+)
+
 onMounted(() => {
+  if (typeof route.query.accountId === 'string') {
+    filters.value.accountId = route.query.accountId
+  }
+  if (typeof route.query.categoryId === 'string') {
+    filters.value.categoryId = route.query.categoryId
+  }
+  if (typeof route.query.startDate === 'string') {
+    filters.value.startDate = route.query.startDate
+  }
+  if (typeof route.query.endDate === 'string') {
+    filters.value.endDate = route.query.endDate
+  }
+  if (typeof route.query.search === 'string') {
+    filters.value.search = route.query.search
+  }
+
   loadAccounts()
   loadCategories()
   loadTransactions(1)
+  loadCategoryBudgetContext()
 })
 </script>

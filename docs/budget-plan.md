@@ -1,4 +1,4 @@
-# BudgetPulse - Phase 3 Implementation Plan
+# BudgetPulse - Phase 4 Implementation Plan
 
 Last updated: 2026-03-09
 
@@ -8,327 +8,395 @@ Last updated: 2026-03-09
 
 - **Phase 1**: Complete — auth, accounts, transactions, categories, pulse number dashboard
 - **Phase 2**: Complete — SimpleFIN bank sync, encryption, connection management, account mapping, sync engine, auto-categorization, cron job, settings UI, transaction indicators
+- **Phase 3**: Complete — budget categories, monthly budget view, smart suggestions, budget setup flow, trend chart, dashboard integration, pulse budget status
 
 ---
 
-## Phase 3 Goal
+## Phase 4 Goal
 
-**Budget categories, monthly budget view, and budget workflows on top of synced + manual transactions.**
+**Credit card debt command center with payoff simulator, strategy comparison, and interest visualization.**
 
-The categories table already has `budgetAmount` (cents/month) and `isEssential` fields. Auto-categorization rules are fully operational. Phase 3 is about surfacing budget-vs-actual data, giving users a monthly budget view, and making budget management actionable.
+A dedicated `/debt` page that treats credit card debt seriously — showing per-card details, a payoff simulator with sliders, snowball vs avalanche strategy comparison, a visceral interest ticker, and milestone tracking.
 
 ---
 
 ## What Already Exists (No Work Needed)
 
-- `categories.budgetAmount` column in schema (integer, cents, default 0)
-- `categories.isEssential` column (boolean — essential vs discretionary)
-- Category CRUD API (`GET/POST/PUT/DELETE /api/categories`)
-- Transaction → category assignment (manual + auto via rules)
-- Auto-categorization on sync (sync engine calls `categorize()` for new transactions)
-- Rule learning flow (suggest pattern → save rule → retroactive apply)
-- `chart.js` and `vue-chartjs` installed
-- Empty `/server/api/budgets/` directory reserved for this phase
+- `accounts` table with `type = 'credit_card'`, `balance` (cents), `creditLimit` (cents), `interestRate` (real, APR decimal e.g. 0.1999)
+- Accounts CRUD API (`GET/POST/PUT/DELETE /api/accounts`) — already converts interest rate to percentage and balance to dollars for client
+- Pulse API already calculates minimum debt payments: `max(2% of balance, $10)` per card
+- SimpleFIN sync already detects credit card accounts and syncs balances
+- Balance stored as negative when customer owes (absolute value = amount owed)
 
 ---
 
-## 3.1 Budget Summary API
+## 4.1 Debt Overview API
 
-**File:** `server/api/budgets/summary.get.ts`
+**File:** `server/api/debt/overview.get.ts`
 
-Returns per-category budget vs actual spending for a given month.
-
-**Query params:**
-- `month` — ISO month string, e.g. `2026-03` (defaults to current month)
+Returns all credit card accounts with calculated debt metrics.
 
 **Response shape:**
 ```typescript
 {
-  month: string                    // "2026-03"
-  totalBudgeted: number            // sum of all budgetAmounts (dollars)
-  totalSpent: number               // sum of all categorized spending (dollars)
-  totalUncategorized: number       // uncategorized spending (dollars)
-  uncategorizedCount: number       // number of uncategorized transactions
-  categories: Array<{
+  totalDebt: number                  // dollars, sum of all CC balances owed
+  totalMinPayment: number            // dollars, sum of all minimum payments
+  totalCreditLimit: number           // dollars, sum of all credit limits
+  totalUtilization: number           // percentage (0-100)
+  monthlyInterestEstimate: number    // dollars, total interest accruing this month
+  cards: Array<{
     id: string
     name: string
-    icon: string | null
-    color: string | null
-    isEssential: boolean
-    budgetAmount: number           // dollars
-    spent: number                  // dollars (absolute value of negative txns)
-    remaining: number              // budgetAmount - spent (can be negative)
-    percentUsed: number            // 0-100+ (can exceed 100)
-    transactionCount: number
+    balance: number                  // dollars (positive = owed)
+    creditLimit: number | null       // dollars
+    utilization: number | null       // percentage (0-100), null if no limit set
+    interestRate: number             // APR percentage (e.g. 19.99)
+    minimumPayment: number           // dollars, max(2% of balance, $10)
+    monthlyInterest: number          // dollars, (balance × APR) / 12
+    dailyInterest: number            // dollars, (balance × APR) / 365
   }>
 }
 ```
 
 **Implementation notes:**
-- Join `categories` with `transactions` filtered by month date range and user's accounts
-- Group by `categoryId`, sum negative amounts as spending
-- Also query uncategorized transactions (where `categoryId IS NULL` and amount < 0)
-- Categories with `budgetAmount = 0` are included (unbudgeted but tracked)
-- All monetary values returned in dollars (cents / 100)
+- Query accounts where `type = 'credit_card'` and `userId = session user`
+- Balance is stored negative for amounts owed — use `Math.abs()` for display
+- Cards with zero balance still appear (paid off but not deleted)
+- Minimum payment: `max(2% of balance, $10)`, consistent with pulse API formula
+- Monthly interest: `(balance × APR) / 12`
+- Daily interest: `(balance × APR) / 365`
 
 **Checklist:**
-- [ ] Create `server/api/budgets/summary.get.ts`
+- [ ] Create `server/api/debt/overview.get.ts`
 - [ ] Auth via `requireUserSession(event)`
-- [ ] Parse and validate `month` query param (default to current)
-- [ ] Query: get user's account IDs, then aggregate transactions by category for the month
-- [ ] Include uncategorized transaction totals
+- [ ] Query credit card accounts for user
+- [ ] Calculate per-card metrics (min payment, monthly/daily interest, utilization)
+- [ ] Calculate aggregate totals
 - [ ] Return shape above
 
 ---
 
-## 3.2 Category Detail API
+## 4.2 Payoff Simulator API
 
-**File:** `server/api/budgets/[categoryId].get.ts`
+**File:** `server/api/debt/simulate.post.ts`
 
-Returns detailed spending for a single category in a given month — the transactions that make up that category's spend.
+Calculates payoff timeline given a monthly payment amount and optional strategy.
 
-**Query params:**
-- `month` — ISO month string (defaults to current month)
+**Request body:**
+```typescript
+{
+  monthlyPayment: number             // dollars, total monthly amount to put toward debt
+  strategy: 'avalanche' | 'snowball' // default: 'avalanche'
+}
+```
 
 **Response shape:**
 ```typescript
 {
-  category: {
-    id: string
-    name: string
-    icon: string | null
-    color: string | null
-    budgetAmount: number           // dollars
-    isEssential: boolean
+  strategy: string
+  monthlyPayment: number             // dollars (echo back)
+  totalMonths: number                // months to debt-free
+  payoffDate: string                 // ISO date "2027-06"
+  totalInterestPaid: number          // dollars over entire payoff period
+  totalPaid: number                  // dollars (principal + interest)
+  timeline: Array<{
+    month: string                    // "2026-04"
+    totalBalance: number             // dollars, remaining total debt at end of month
+    payments: Array<{
+      cardId: string
+      cardName: string
+      payment: number                // dollars paid to this card this month
+      interestCharged: number        // dollars of interest this month
+      principalPaid: number          // dollars that went to principal
+      remainingBalance: number       // dollars left on this card
+    }>
+  }>
+}
+```
+
+**Simulation logic:**
+
+1. Fetch all credit card accounts with balance > 0
+2. Sort by strategy:
+   - **Avalanche**: highest APR first (mathematically optimal)
+   - **Snowball**: lowest balance first (psychologically motivating)
+3. Month-by-month simulation loop:
+   a. Charge monthly interest on each card: `balance × (APR / 12)`
+   b. Pay minimum payment on each card first
+   c. Apply remaining budget to the priority card (per strategy sort)
+   d. When a card hits $0, redirect its payment to the next card
+   e. Record month's state in timeline
+4. Cap simulation at 360 months (30 years) to prevent infinite loops
+5. If `monthlyPayment` is less than total minimum payments, return error
+
+**Checklist:**
+- [ ] Create `server/api/debt/simulate.post.ts`
+- [ ] Auth via `requireUserSession(event)`
+- [ ] Validate `monthlyPayment >= total minimum payments`
+- [ ] Implement avalanche sort (highest APR first)
+- [ ] Implement snowball sort (lowest balance first)
+- [ ] Month-by-month simulation loop with interest accrual
+- [ ] Return timeline with per-card breakdown per month
+- [ ] Cap at 360 months with appropriate message
+
+---
+
+## 4.3 Strategy Comparison API
+
+**File:** `server/api/debt/compare.get.ts`
+
+Returns side-by-side comparison of snowball vs avalanche for a given monthly payment.
+
+**Query params:**
+- `monthlyPayment` — dollars (required)
+
+**Response shape:**
+```typescript
+{
+  monthlyPayment: number
+  avalanche: {
+    totalMonths: number
+    payoffDate: string
+    totalInterestPaid: number
+    totalPaid: number
   }
-  month: string
-  spent: number                    // dollars
-  remaining: number
-  percentUsed: number
-  transactions: Array<{
-    id: string
-    description: string
-    amount: number                 // dollars
-    date: string
-    accountName: string
-    isPending: boolean
-    isSimplefinSynced: boolean     // has simplefinId
-  }>
+  snowball: {
+    totalMonths: number
+    payoffDate: string
+    totalInterestPaid: number
+    totalPaid: number
+  }
+  interestSaved: number              // dollars saved by using avalanche over snowball
+  timeDifference: number             // months difference
+  recommendation: 'avalanche' | 'snowball'  // always avalanche unless identical
 }
 ```
 
+**Implementation notes:**
+- Internally calls the same simulation logic as 4.2 for both strategies
+- Extract the simulation logic into a shared utility (`server/utils/debt-simulator.ts`)
+
 **Checklist:**
-- [ ] Create `server/api/budgets/[categoryId].get.ts`
-- [ ] Validate category belongs to user (or user's household)
-- [ ] Fetch all transactions for that category + month, joined with account name
-- [ ] Sort transactions by date descending
+- [ ] Create `server/utils/debt-simulator.ts` with shared simulation function
+- [ ] Create `server/api/debt/compare.get.ts`
+- [ ] Run simulation for both strategies
+- [ ] Calculate deltas and recommendation
+- [ ] Return comparison shape
 
 ---
 
-## 3.3 Budget History API
+## 4.4 Debt Page
 
-**File:** `server/api/budgets/history.get.ts`
+**File:** `app/pages/debt.vue`
 
-Returns monthly budget vs actual totals for the last N months — powers the trend chart.
-
-**Query params:**
-- `months` — number of months to look back (default 6, max 12)
-
-**Response shape:**
-```typescript
-{
-  months: Array<{
-    month: string                  // "2026-03"
-    totalBudgeted: number
-    totalSpent: number
-  }>
-}
-```
-
-**Checklist:**
-- [ ] Create `server/api/budgets/history.get.ts`
-- [ ] Loop over last N months, aggregate per month
-- [ ] Return chronologically ordered array
-
----
-
-## 3.4 Budget Page
-
-**File:** `app/pages/budget.vue`
-
-The main monthly budget view. This is the primary deliverable of Phase 3.
+The credit card debt command center. This is the primary deliverable of Phase 4.
 
 **Layout (top to bottom):**
 
-1. **Month Selector** — prev/next arrows + current month label (e.g. "March 2026"). Defaults to current month.
+1. **Debt Summary Header** — total debt, total minimum payment, total monthly interest
+   - "You owe $4,230 across 2 cards"
+   - "Minimum payments: $85/mo • Interest accruing: $67/mo"
+   - Total credit utilization bar if limits are set
 
-2. **Summary Bar** — total budgeted vs total spent with a progress bar
-   - "Spent $1,240 of $2,000 budget (62%)"
-   - Color: green (<75%), yellow (75-100%), red (>100%)
+2. **Per-Card Breakdown** — card grid/list showing each credit card
+   - Card name, balance, APR, credit limit
+   - Utilization bar (balance / limit)
+   - Monthly interest accruing on this card
+   - Minimum payment for this card
+   - Click to expand for more details or edit card settings
 
-3. **Uncategorized Alert** — if `uncategorizedCount > 0`, show a dismissible banner:
-   - "12 uncategorized transactions ($345.20) — these aren't tracked against any budget"
-   - Link to transactions page filtered to uncategorized
+3. **Interest Ticker** — a real-time counter showing interest accumulating
+   - Calculates per-second interest rate from daily interest
+   - Subtle animation, always ticking up
+   - "Interest accruing right now: $0.18/hour • $4.38/day • $67.12/month"
+   - Makes the cost of debt visceral and motivating
 
-4. **Category Budget Cards** — grid/list of all categories with budgets set (`budgetAmount > 0`)
-   - Each card shows: icon + name, progress bar (spent / budget), dollar amounts, % used
-   - Color-coded progress: green (<75%), yellow (75-100%), red (>100%)
-   - Essential categories grouped separately from discretionary (using `isEssential` flag)
-   - Click card → opens category detail slide-over/modal
+4. **Payoff Simulator** — the interactive heart of the page
+   - Slider (or number input) for monthly payment amount
+     - Min: total minimum payments, Max: 3× total minimum payments (or total debt if small)
+     - Default: current minimum payments
+   - Strategy toggle: Avalanche vs Snowball (default avalanche)
+   - Results display:
+     - "Debt-free by: July 2027 (16 months)"
+     - "Total interest paid: $804"
+     - "Total paid: $5,034"
+   - Side-by-side comparison view:
+     - "Avalanche saves you $47 in interest and 1 month vs Snowball"
+   - Payment order visualization: which cards get paid first under chosen strategy
 
-5. **Unbudgeted Categories Section** — categories with `budgetAmount = 0` that have spending
-   - Collapsed by default, expandable
-   - Shows: name + amount spent this month
-   - Prompt: "Set a budget for this category?"
+5. **Payoff Timeline Chart** — line chart using `vue-chartjs`
+   - X-axis: months, Y-axis: total remaining debt
+   - Two lines if comparing: avalanche (solid) vs snowball (dashed)
+   - Hover to see per-month breakdown
 
-6. **Budget vs Actual Trend Chart** — bar chart using `vue-chartjs`
-   - Last 6 months, grouped bars: budgeted (outline) vs spent (filled)
-   - Uses data from `/api/budgets/history`
+6. **Milestone Tracker** — debt payoff milestones
+   - "10% paid off ✓" / "25% paid off — 3 months away"
+   - Based on starting balance vs current balance
+   - Celebratory styling for achieved milestones
+
+7. **Empty State** — if no credit card accounts exist
+   - "No credit cards tracked yet"
+   - "Add a credit card account to start tracking debt"
+   - Button to add account (links to account creation)
 
 **Checklist:**
-- [ ] Create `app/pages/budget.vue`
-- [ ] Month navigation (prev/next) updating a reactive `currentMonth` ref
-- [ ] Fetch from `/api/budgets/summary?month=YYYY-MM` on month change
-- [ ] Summary bar component with progress indicator
-- [ ] Uncategorized alert banner with link to transactions
-- [ ] Category card grid — essential vs discretionary sections
-- [ ] Unbudgeted categories collapsible section
-- [ ] Trend chart using `vue-chartjs` bar chart
+- [ ] Create `app/pages/debt.vue`
+- [ ] Fetch from `/api/debt/overview` on mount
+- [ ] Debt summary header with totals
+- [ ] Per-card breakdown grid with utilization bars
+- [ ] Interest ticker with per-second animation (requestAnimationFrame or setInterval)
+- [ ] Payoff simulator with slider/input and strategy toggle
+- [ ] Fetch from `/api/debt/simulate` on slider change (debounced, ~300ms)
+- [ ] Strategy comparison section using `/api/debt/compare`
+- [ ] Payoff timeline chart using `vue-chartjs` line chart
+- [ ] Milestone tracker section
+- [ ] Empty state for no credit cards
 - [ ] Add route to app navigation/layout
 
 ---
 
-## 3.5 Category Detail Slide-Over
+## 4.5 Interest Ticker Component
 
-**File:** `app/components/BudgetCategoryDetail.vue`
+**File:** `app/components/DebtInterestTicker.vue`
 
-Opened when clicking a category card on the budget page. Shows the transactions driving that category's spend.
+A standalone component for the real-time interest counter — extracted for reuse on dashboard.
 
-**Content:**
-- Category name, icon, budget amount, spent, remaining
-- Progress bar (same color coding as cards)
-- Transaction list for this category + month (from `/api/budgets/[categoryId]`)
-- Each transaction row: date, description, amount, account name
-- "Edit Budget" button → inline edit of `budgetAmount` (calls `PUT /api/categories/[id]`)
+**Props:**
+- `dailyInterest: number` — total daily interest in dollars across all cards
 
-**Checklist:**
-- [ ] Create `app/components/BudgetCategoryDetail.vue`
-- [ ] Accept `categoryId` and `month` as props
-- [ ] Fetch from `/api/budgets/[categoryId]?month=YYYY-MM`
-- [ ] Render transaction list
-- [ ] Inline budget amount edit with save (calls PUT on categories API)
-- [ ] Use `USlideover` from Nuxt UI
+**Behavior:**
+- Calculates per-second rate: `dailyInterest / 86400`
+- Uses `requestAnimationFrame` for smooth counter animation
+- Displays running total since page load + rate breakdowns
+- Format: shows cents accumulating in real-time
+- Pauses when tab is not visible (use `document.hidden`)
 
----
-
-## 3.6 Budget Setup Flow
-
-**File:** `app/components/BudgetSetup.vue`
-
-For users who haven't set budget amounts yet. Shown when all categories have `budgetAmount = 0`.
-
-**Flow:**
-1. List all user's categories
-2. For each, show a number input for monthly budget
-3. Toggle essential vs discretionary per category
-4. "Save All" button — batch update via sequential `PUT /api/categories/[id]` calls
-5. After save, redirect to budget page
-
-**Also accessible from:** budget page via "Edit Budgets" button (always available, not just first-time).
-
-**Checklist:**
-- [ ] Create `app/components/BudgetSetup.vue`
-- [ ] Fetch categories, render editable list
-- [ ] Batch save budgetAmount + isEssential for each modified category
-- [ ] Show total budgeted as user fills in amounts
-- [ ] Emit `complete` event when done
-
----
-
-## 3.7 Smart Budget Suggestions
-
-**File:** `server/api/budgets/suggestions.get.ts`
-
-Suggests budget amounts based on actual spending history. Referenced in `budget.md` section 4 (Smart Budget Suggestions).
-
-**Logic:**
-- Look at the last 3 months of categorized spending
-- For each category, compute average monthly spend
-- Return a "realistic" suggestion (average) and a "stretch" suggestion (average - 10%)
-- Only suggest for categories with `budgetAmount = 0` OR where current budget differs significantly from actuals
-
-**Response shape:**
-```typescript
-{
-  suggestions: Array<{
-    categoryId: string
-    categoryName: string
-    avgMonthlySpend: number        // dollars, last 3 months
-    realisticBudget: number        // dollars (rounded to nearest $5)
-    stretchBudget: number          // dollars (realistic - 10%, rounded)
-    currentBudget: number          // dollars (existing budgetAmount)
-    monthsOfData: number           // how many months had data (1-3)
-  }>
-}
+**Display:**
+```
+Interest accumulating: $0.0023
+$0.18/hour • $4.38/day • $67.12/month
 ```
 
 **Checklist:**
-- [ ] Create `server/api/budgets/suggestions.get.ts`
-- [ ] Aggregate spending by category for last 3 months
-- [ ] Compute averages, round to nearest $5
-- [ ] Return suggestions array
-- [ ] Skip categories with < 1 month of data
+- [ ] Create `app/components/DebtInterestTicker.vue`
+- [ ] Accept `dailyInterest` prop
+- [ ] requestAnimationFrame loop for smooth counter
+- [ ] Pause on tab hidden, resume on visible
+- [ ] Format with appropriate decimal places (4+ for real-time counter)
+- [ ] Clean up animation frame on unmount
 
 ---
 
-## 3.8 Suggestions UI Integration
+## 4.6 Debt Milestone Component
 
-Add suggestion prompts to the budget setup flow and budget page.
+**File:** `app/components/DebtMilestones.vue`
 
-**In BudgetSetup.vue:**
-- Fetch suggestions on mount
-- Pre-fill budget inputs with realistic suggestion values
-- Show "Based on your last 3 months" helper text
-- Toggle between realistic and stretch with a single button
+Tracks and celebrates debt payoff progress.
 
-**On budget page (monthly):**
-- If a category is consistently over budget for 2+ months, show a nudge:
-  - "Dining has been over budget 3 months in a row. Adjust to $X?"
-- If a category is consistently under budget, show:
-  - "You averaged $X on Transit (budget: $Y). Lower it and free up $Z?"
+**Props:**
+- `totalDebt: number` — current total debt in dollars
+- `highestEverDebt: number` — peak debt amount (for progress calculation)
+
+**Implementation notes:**
+- Since we don't track historical peak debt in the DB, we need a way to establish a baseline. Options:
+  - **Option A (simpler):** Add `peakBalance` column to accounts table (set on first sync or manual entry, updated if balance increases)
+  - **Option B (chosen):** Store peak debt as a user-level setting in a new `debtGoals` table
+
+**For MVP, use Option A:** Add `peakBalance` integer column to accounts table.
+
+**Schema change:**
+```typescript
+// Add to accounts table
+peakBalance: integer('peak_balance')  // cents, highest recorded balance
+```
+
+**Milestone thresholds:** 10%, 25%, 50%, 75%, 90%, 100%
+
+**Display:**
+- Progress bar from peak to $0
+- Completed milestones with checkmarks
+- Next milestone with estimate: "25% paid off — ~2 months at current pace"
+- Celebration animation/styling when a milestone is newly achieved
 
 **Checklist:**
-- [ ] Wire suggestions API into BudgetSetup component
-- [ ] Add suggestion badges/nudges to budget page category cards
-- [ ] Over-budget nudge: compare last 2-3 months of spending vs budget
-- [ ] Under-budget nudge: same comparison, opposite direction
+- [ ] Add `peakBalance` column to accounts schema
+- [ ] Generate and apply migration
+- [ ] Update account sync to set `peakBalance` if current balance exceeds it
+- [ ] Update account creation to set `peakBalance` from initial balance
+- [ ] Create `app/components/DebtMilestones.vue`
+- [ ] Calculate progress: `(peakBalance - currentBalance) / peakBalance × 100`
+- [ ] Render milestone steps with achieved/pending states
+- [ ] Estimate time to next milestone based on recent payment velocity
 
 ---
 
-## 3.9 Navigation and Layout Updates
+## 4.7 Navigation and Dashboard Integration
 
-- [ ] Add "Budget" link to main app navigation (between Dashboard and Transactions)
-- [ ] Dashboard (`index.vue`): add a "Budget snapshot" section below the Pulse number
-  - Top 3 categories closest to budget limit (sorted by % used descending)
-  - "View full budget →" link
-- [ ] Transactions page: add a subtle budget context indicator when a category filter is active
-  - e.g. "Groceries: $180 of $300 used this month"
+**Updates to existing files.**
 
----
+### Navigation
+- Add "Debt" link to main app navigation (between Budget and Transactions, or after Budget)
+- Only show if user has at least one credit card account (optional — could always show)
 
-## 3.10 Pulse Integration
+### Dashboard (`app/pages/index.vue`)
+- Add a "Debt Snapshot" card below budget snapshot
+- Shows: total debt, monthly interest, progress bar toward debt-free
+- "View debt command center →" link
+- Only renders if user has credit card debt > 0
 
-Update the Pulse calculation to optionally factor in budget overages.
-
-**Not changing the Pulse formula** for Phase 3 — the Pulse already subtracts upcoming bills, debt payments, and savings contributions. Budget overages are informational, not deducted from Pulse.
-
-However, the Pulse breakdown on the dashboard should show a new line:
-- "Budget status: 62% used ($1,240 / $2,000)" — informational only
-- This requires adding a `budgetStatus` field to the `/api/pulse` response
+### Pulse Number (`app/components/PulseNumber.vue`)
+- Already shows `minDebtPayments` in breakdown
+- Add a note under debt payments line: "across N cards" with link to debt page
 
 **Checklist:**
-- [ ] Add `budgetStatus` to pulse API response: `{ totalBudgeted, totalSpent, percentUsed }`
-- [ ] Display in PulseNumber breakdown section
+- [ ] Add "Debt" to app layout navigation
+- [ ] Add debt snapshot section to dashboard (conditional on CC accounts existing)
+- [ ] Update PulseNumber breakdown to link debt payments to debt page
+
+---
+
+## 4.8 Debt Utilities
+
+**File:** `server/utils/debt-simulator.ts`
+
+Shared simulation logic used by both `/api/debt/simulate` and `/api/debt/compare`.
+
+**Exported functions:**
+
+```typescript
+interface CardDebt {
+  id: string
+  name: string
+  balance: number      // dollars (positive = owed)
+  apr: number          // decimal (e.g. 0.1999)
+  minimumPayment: number  // dollars
+}
+
+interface SimulationResult {
+  totalMonths: number
+  payoffDate: string
+  totalInterestPaid: number
+  totalPaid: number
+  timeline: MonthSnapshot[]
+}
+
+function simulatePayoff(
+  cards: CardDebt[],
+  monthlyPayment: number,
+  strategy: 'avalanche' | 'snowball'
+): SimulationResult
+
+function calculateMinimumPayment(balanceCents: number): number  // returns cents
+
+function calculateMonthlyInterest(balanceDollars: number, apr: number): number
+```
+
+**Checklist:**
+- [ ] Create `server/utils/debt-simulator.ts`
+- [ ] Implement `simulatePayoff` with month-by-month loop
+- [ ] Implement `calculateMinimumPayment` (reuse formula from pulse API)
+- [ ] Implement `calculateMonthlyInterest`
+- [ ] Handle edge cases: zero-balance cards, missing APR (treat as 0%), single card
 
 ---
 
@@ -336,82 +404,85 @@ However, the Pulse breakdown on the dashboard should show a new line:
 
 Steps are ordered to deliver value incrementally and allow testing at each stage.
 
-### Step 1: Backend APIs (3.1, 3.2, 3.3, 3.7)
-Create all four API routes. These have no frontend dependencies and can be tested with curl/httpie.
+### Step 1: Schema Change + Debt Utilities (4.6 schema, 4.8)
+Add `peakBalance` column, create shared simulation utilities. These are dependencies for everything else.
+
+**Files created/modified:**
+- `server/database/schema.ts` (add `peakBalance`)
+- `server/utils/debt-simulator.ts`
+- Migration generated and applied
+
+### Step 2: Backend APIs (4.1, 4.2, 4.3)
+Create all three API routes. Test with curl or the test suite.
 
 **Files created:**
-- `server/api/budgets/summary.get.ts`
-- `server/api/budgets/[categoryId].get.ts`
-- `server/api/budgets/history.get.ts`
-- `server/api/budgets/suggestions.get.ts`
+- `server/api/debt/overview.get.ts`
+- `server/api/debt/simulate.post.ts`
+- `server/api/debt/compare.get.ts`
 
-### Step 2: Budget Page — Core View (3.4)
-Build the budget page with month selector, summary bar, category cards, and uncategorized alert. No chart yet.
-
-**Files created:**
-- `app/pages/budget.vue`
-
-### Step 3: Category Detail (3.5)
-Add the slide-over component for drilling into a category's transactions.
+### Step 3: Debt Page — Core View (4.4 sections 1-3)
+Build the debt page with summary header, per-card breakdown, and interest ticker.
 
 **Files created:**
-- `app/components/BudgetCategoryDetail.vue`
+- `app/pages/debt.vue`
+- `app/components/DebtInterestTicker.vue`
 
-### Step 4: Budget Setup + Suggestions (3.6, 3.7, 3.8)
-Build the budget setup flow with smart suggestions pre-filling.
-
-**Files created:**
-- `app/components/BudgetSetup.vue`
-
-### Step 5: Trend Chart (3.4 chart portion)
-Add the budget vs actual trend chart to the budget page.
+### Step 4: Payoff Simulator UI (4.4 sections 4-5)
+Add the interactive simulator with slider, strategy toggle, and timeline chart.
 
 **Updated:**
-- `app/pages/budget.vue` (add chart section)
+- `app/pages/debt.vue` (add simulator section + chart)
 
-### Step 6: Navigation + Dashboard Integration (3.9, 3.10)
-Wire budget into nav, add dashboard snapshot, update Pulse breakdown.
+### Step 5: Milestones (4.6)
+Add milestone tracking component and wire peak balance updates.
+
+**Files created:**
+- `app/components/DebtMilestones.vue`
+
+**Updated:**
+- `server/utils/sync-engine.ts` (update peakBalance on sync)
+- `app/pages/debt.vue` (add milestones section)
+
+### Step 6: Navigation + Dashboard Integration (4.7)
+Wire debt page into nav, add dashboard snapshot, update pulse breakdown.
 
 **Updated:**
 - App layout/navigation
-- `app/pages/index.vue`
-- `server/api/pulse.get.ts`
-- `app/components/PulseNumber.vue`
+- `app/pages/index.vue` (debt snapshot)
+- `app/components/PulseNumber.vue` (link to debt page)
 
 ### Step 7: Testing + Polish
-- [ ] Verify budget summary with mixed synced + manual transactions
-- [ ] Verify month navigation across months with varying data
-- [ ] Verify uncategorized count accuracy
-- [ ] Verify suggestions with < 3 months of data
-- [ ] Verify essential vs discretionary grouping
-- [ ] Verify category detail shows correct transactions
-- [ ] Verify budget edit from detail slide-over updates summary
-- [ ] Verify trend chart renders correctly with sparse data
+- [ ] Verify debt overview with mixed synced + manual credit card accounts
+- [ ] Verify payoff simulation with single card (simple case)
+- [ ] Verify payoff simulation with multiple cards (avalanche vs snowball ordering)
+- [ ] Verify simulation with zero-APR card
+- [ ] Verify strategy comparison deltas are correct
+- [ ] Verify interest ticker animation and pause/resume on tab visibility
+- [ ] Verify milestones calculate correctly from peakBalance
+- [ ] Verify empty state when no credit cards exist
+- [ ] Verify simulator handles edge case: payment < minimum payments (error)
+- [ ] Verify simulator caps at 360 months
 - [ ] Responsive layout check (mobile + desktop)
 
 ---
 
-## Definition of Done (Phase 3)
+## Definition of Done (Phase 4)
 
-- [ ] User can view monthly budget vs actual spending for all categories
-- [ ] User can navigate between months
-- [ ] User can drill into a category to see contributing transactions
-- [ ] User can set/edit budget amounts per category
-- [ ] User can distinguish essential from discretionary categories
-- [ ] Smart suggestions pre-fill budgets based on spending history
-- [ ] Uncategorized spending is surfaced with a clear call to action
-- [ ] Trend chart shows budget vs actual over last 6 months
-- [ ] Dashboard shows budget snapshot (top categories near limit)
-- [ ] Pulse breakdown includes budget status
+- [ ] User can view all credit card debts with per-card metrics (balance, APR, interest, utilization)
+- [ ] User can see real-time interest ticker making debt cost visceral
+- [ ] User can simulate payoff timeline with adjustable monthly payment slider
+- [ ] User can compare avalanche vs snowball strategies side-by-side
+- [ ] User can see payoff timeline as a chart
+- [ ] User can track debt payoff milestones (10%, 25%, 50%, 75%, 100%)
+- [ ] Dashboard shows debt snapshot with progress
+- [ ] Pulse breakdown links to debt page
 - [ ] All API endpoints are auth-protected
-- [ ] Works with both synced and manually-entered transactions
+- [ ] Works with both synced and manually-entered credit card accounts
+- [ ] Empty state handles users with no credit cards gracefully
 
 ---
 
 ## Remaining MVP Roadmap
-
-### Phase 4
-- Credit card debt page with payoff simulator
 
 ### Phase 5
 - Savings buckets, allocation flow, and progress tracking

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm'
-import { categories } from '../../database/schema'
+import { categories, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -20,7 +20,16 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'Category not found' })
   }
 
-  if (existing.userId !== session.user.id) {
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, session.user.id))
+    .get()
+
+  const isOwner = existing.userId === session.user.id
+  const isHouseholdShared = !!(existing.householdId && dbUser?.householdId && existing.householdId === dbUser.householdId)
+
+  if (!isOwner && !isHouseholdShared) {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   }
 

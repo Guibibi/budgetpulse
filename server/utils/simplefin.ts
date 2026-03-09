@@ -120,6 +120,7 @@ export class SimpleFinClient {
 
     url.searchParams.set('start-date', String(Math.floor(range.startDate.getTime() / 1000)))
     url.searchParams.set('end-date', String(Math.floor(range.endDate.getTime() / 1000)))
+    url.searchParams.set('pending', '1')
 
     let response: Response
     try {

@@ -1,5 +1,5 @@
-import { eq, count } from 'drizzle-orm'
-import { accounts, transactions } from '../../database/schema'
+import { eq } from 'drizzle-orm'
+import { accounts, recurringExpenses, subscriptions, transactions } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -20,19 +20,28 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   }
 
-  const [{ count: txCount }] = await db
-    .select({ count: count() })
-    .from(transactions)
-    .where(eq(transactions.accountId, id))
+  db.transaction((tx) => {
+    tx
+      .delete(transactions)
+      .where(eq(transactions.accountId, id))
+      .run()
 
-  if (txCount > 0) {
-    throw createError({
-      statusCode: 409,
-      statusMessage: 'Cannot delete account with existing transactions',
-    })
-  }
+    tx
+      .delete(recurringExpenses)
+      .where(eq(recurringExpenses.accountId, id))
+      .run()
 
-  await db.delete(accounts).where(eq(accounts.id, id))
+    tx
+      .update(subscriptions)
+      .set({ accountId: null })
+      .where(eq(subscriptions.accountId, id))
+      .run()
+
+    tx
+      .delete(accounts)
+      .where(eq(accounts.id, id))
+      .run()
+  })
 
   return { ok: true }
 })
