@@ -25,15 +25,205 @@
         </template>
         <template #actions-cell="{ row }">
           <div class="flex gap-2">
-            <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openEditModal(row.original)">
+            <UButton
+              size="xs"
+              variant="outline"
+              icon="i-heroicons-pencil"
+              :disabled="!row.original.isOwn"
+              @click="openEditModal(row.original)"
+            >
               Edit
             </UButton>
-            <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="confirmDelete(row.original)">
+            <UButton
+              size="xs"
+              color="error"
+              variant="outline"
+              icon="i-heroicons-trash"
+              :disabled="!row.original.isOwn"
+              @click="confirmDelete(row.original)"
+            >
               Delete
             </UButton>
           </div>
         </template>
       </UTable>
+    </section>
+
+    <!-- Household Section -->
+    <section>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-semibold">Household</h2>
+        <UBadge v-if="household" variant="soft" :color="isOwner ? 'primary' : 'neutral'">
+          {{ isOwner ? 'Owner' : 'Partner' }}
+        </UBadge>
+      </div>
+
+      <UCard class="space-y-6">
+        <template v-if="household">
+          <div class="space-y-3">
+            <UFormField label="Household Name">
+              <div class="flex gap-2">
+                <UInput
+                  v-model="householdNameDraft"
+                  class="flex-1"
+                  :disabled="!isOwner"
+                />
+                <UButton
+                  :disabled="!isOwner || householdNameDraft.trim() === household.name"
+                  :loading="savingHouseholdName"
+                  @click="saveHouseholdName"
+                >
+                  Save
+                </UButton>
+              </div>
+            </UFormField>
+            <p class="text-xs text-gray-500">
+              Your role: <strong class="capitalize">{{ user?.role }}</strong>
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="font-medium">Members</h3>
+            <div class="space-y-2">
+              <div
+                v-for="member in members"
+                :key="member.id"
+                class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+              >
+                <div class="min-w-0">
+                  <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
+                    {{ member.name }} <span v-if="member.id === user?.id" class="text-xs text-gray-500">(you)</span>
+                  </p>
+                  <p class="text-xs text-gray-500">{{ member.email }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <UBadge variant="soft" size="xs" class="capitalize">{{ member.role }}</UBadge>
+                  <UButton
+                    v-if="isOwner && member.role === 'partner'"
+                    size="xs"
+                    color="error"
+                    variant="outline"
+                    @click="removeMemberFromHousehold(member.id)"
+                  >
+                    Remove
+                  </UButton>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="isOwner" class="space-y-3">
+            <div class="flex justify-between items-center">
+              <h3 class="font-medium">Pending Invitations</h3>
+              <UButton size="sm" icon="i-heroicons-plus" @click="showInviteModal = true">
+                Invite Partner
+              </UButton>
+            </div>
+
+            <div
+              v-if="invitations.length === 0"
+              class="text-sm text-gray-500 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 px-3 py-4 text-center"
+            >
+              No pending invitations.
+            </div>
+            <div v-else class="space-y-2">
+              <div
+                v-for="invitation in invitations"
+                :key="invitation.id"
+                class="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+              >
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium truncate">{{ invitation.email }}</p>
+                    <p class="text-xs text-gray-500">Expires {{ formatDateTime(invitation.expiresAt) }}</p>
+                  </div>
+                  <div class="flex gap-2">
+                    <UButton size="xs" variant="outline" @click="copyInviteLink(invitation.inviteUrl)">Copy Link</UButton>
+                    <UButton size="xs" color="error" variant="outline" @click="revokeHouseholdInvitation(invitation.id)">Revoke</UButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="font-medium">Account Visibility</h3>
+            <div class="space-y-2">
+              <div
+                v-for="account in accounts"
+                :key="account.id"
+                class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 gap-2"
+              >
+                <div class="min-w-0">
+                  <p class="text-sm font-medium truncate">
+                    {{ account.name }}
+                    <span v-if="account.ownerName && !account.isOwn" class="text-xs text-gray-500">· {{ account.ownerName }}</span>
+                  </p>
+                  <p class="text-xs text-gray-500 capitalize">{{ account.type.replace('_', ' ') }}</p>
+                </div>
+                <USelect
+                  :model-value="account.visibility"
+                  :options="visibilityOptions"
+                  :disabled="!account.isOwn"
+                  class="w-40"
+                  @update:model-value="onAccountVisibilityChange(account.id, $event)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <h3 class="font-medium">Split Defaults</h3>
+            <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                <UFormField label="Global Default" class="sm:col-span-2">
+                  <USelect v-model="splitGlobal.splitType" :options="splitTypeOptions" />
+                </UFormField>
+                <UFormField v-if="splitGlobal.splitType === 'custom'" label="Owner %">
+                  <UInput v-model.number="splitGlobal.customPercentage" type="number" min="0" max="100" step="1" />
+                </UFormField>
+              </div>
+
+              <div class="space-y-2">
+                <div
+                  v-for="override in splitCategoryOverrides"
+                  :key="override.categoryId"
+                  class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
+                >
+                  <UFormField :label="override.categoryName" class="sm:col-span-2">
+                    <USelect v-model="override.splitType" :options="splitTypeOptions" />
+                  </UFormField>
+                  <UFormField v-if="override.splitType === 'custom'" label="Owner %">
+                    <UInput v-model.number="override.customPercentage" type="number" min="0" max="100" step="1" />
+                  </UFormField>
+                </div>
+              </div>
+
+              <div class="flex justify-end">
+                <UButton :loading="savingSplitDefaults" @click="saveSplitDefaults">Save Split Defaults</UButton>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!isOwner" class="pt-2">
+            <UButton color="error" variant="outline" :loading="leavingHousehold" @click="leaveCurrentHousehold">
+              Leave Household
+            </UButton>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="space-y-3">
+            <p class="text-sm text-gray-500">
+              You currently have a personal household only.
+            </p>
+            <p class="text-sm text-gray-500">
+              Invite a partner from this section after creating your first household link.
+            </p>
+            <UButton size="sm" icon="i-heroicons-arrow-path" @click="fetchHousehold">Refresh</UButton>
+          </div>
+        </template>
+      </UCard>
     </section>
 
     <!-- Add / Edit Account Modal -->
@@ -318,6 +508,28 @@
         </div>
       </template>
     </UModal>
+
+    <UModal v-model:open="showInviteModal" title="Invite Partner">
+      <template #body>
+        <div class="space-y-3">
+          <UFormField label="Partner Email">
+            <UInput v-model="inviteEmail" type="email" placeholder="partner@example.com" />
+          </UFormField>
+          <p v-if="inviteError" class="text-red-500 text-sm">{{ inviteError }}</p>
+          <div v-if="latestInviteLink" class="rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2">
+            <p class="text-xs text-gray-500 mb-1">Share this link:</p>
+            <div class="flex gap-2">
+              <UInput :model-value="latestInviteLink" readonly class="flex-1" />
+              <UButton size="sm" variant="outline" @click="copyInviteLink(latestInviteLink)">Copy</UButton>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <UButton variant="outline" @click="showInviteModal = false">Close</UButton>
+            <UButton :loading="inviting" @click="sendInvite">Create Invite</UButton>
+          </div>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -325,6 +537,21 @@
 definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
+const { user } = useAuth()
+const {
+  household,
+  members,
+  splitDefaults,
+  invitations,
+  fetchHousehold,
+  updateName,
+  invitePartner,
+  revokeInvitation,
+  removeMember,
+  leaveHousehold,
+  updateSplitDefaults,
+  isOwner,
+} = useHousehold()
 
 // ---- Accounts ----
 
@@ -335,7 +562,9 @@ interface Account {
   balance: number
   creditLimit: number | null
   interestRate: number | null
-  visibility: string
+  visibility: 'private' | 'shared' | 'balance_only'
+  ownerName?: string | null
+  isOwn?: boolean
   simplefinId?: string | null
 }
 
@@ -390,8 +619,43 @@ const deletingAccount = ref<Account | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
 
+// ---- Household ----
+
+const householdNameDraft = ref('')
+const savingHouseholdName = ref(false)
+const showInviteModal = ref(false)
+const inviteEmail = ref('')
+const inviteError = ref('')
+const inviting = ref(false)
+const latestInviteLink = ref('')
+const leavingHousehold = ref(false)
+const savingSplitDefaults = ref(false)
+
+const splitTypeOptions = [
+  { label: 'Equal', value: 'equal' },
+  { label: 'Custom', value: 'custom' },
+  { label: 'Mine', value: 'mine' },
+  { label: 'Theirs', value: 'theirs' },
+]
+
+const splitGlobal = ref({
+  splitType: 'equal' as 'equal' | 'custom' | 'mine' | 'theirs',
+  customPercentage: 50,
+})
+
+const splitCategoryOverrides = ref<Array<{
+  categoryId: string
+  categoryName: string
+  splitType: 'equal' | 'custom' | 'mine' | 'theirs'
+  customPercentage: number
+}>>([])
+
 function formatDollars(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+}
+
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 function openAddModal() {
@@ -402,10 +666,11 @@ function openAddModal() {
 }
 
 function openEditModal(account: Account) {
+  const normalizedType = typeOptions.find((option) => option.label === account.type)?.value ?? account.type
   editingAccount.value = account
   form.value = {
     name: account.name,
-    type: account.type,
+    type: normalizedType,
     balance: account.balance,
     creditLimit: account.creditLimit,
     interestRate: account.interestRate,
@@ -490,6 +755,151 @@ async function loadAccounts() {
     accounts.value = await $fetch<Account[]>('/api/accounts')
   } catch {
     accounts.value = []
+  }
+}
+
+function syncHouseholdDrafts() {
+  householdNameDraft.value = household.value?.name ?? ''
+
+  const globalDefault = splitDefaults.value.find(defaultValue => defaultValue.categoryId === null)
+  splitGlobal.value = {
+    splitType: (globalDefault?.splitType ?? 'equal') as 'equal' | 'custom' | 'mine' | 'theirs',
+    customPercentage: Math.round((globalDefault?.customPercentage ?? 0.5) * 100),
+  }
+
+  splitCategoryOverrides.value = categories.value.map((category) => {
+    const override = splitDefaults.value.find(defaultValue => defaultValue.categoryId === category.id)
+    return {
+      categoryId: category.id,
+      categoryName: category.name,
+      splitType: (override?.splitType ?? 'equal') as 'equal' | 'custom' | 'mine' | 'theirs',
+      customPercentage: Math.round((override?.customPercentage ?? 0.5) * 100),
+    }
+  })
+}
+
+async function saveHouseholdName() {
+  if (!household.value || !householdNameDraft.value.trim()) return
+
+  savingHouseholdName.value = true
+  try {
+    await updateName(householdNameDraft.value.trim())
+    toast.add({ title: 'Household name updated', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update household name', color: 'error' })
+  } finally {
+    savingHouseholdName.value = false
+  }
+}
+
+async function sendInvite() {
+  if (!inviteEmail.value.trim()) {
+    inviteError.value = 'Email is required.'
+    return
+  }
+  inviting.value = true
+  inviteError.value = ''
+  try {
+    const invite = await invitePartner(inviteEmail.value.trim())
+    latestInviteLink.value = invite.inviteUrl
+    toast.add({ title: 'Invitation created', color: 'success' })
+  } catch (error: any) {
+    inviteError.value = error?.data?.statusMessage ?? 'Failed to create invitation'
+  } finally {
+    inviting.value = false
+  }
+}
+
+async function revokeHouseholdInvitation(id: string) {
+  try {
+    await revokeInvitation(id)
+    toast.add({ title: 'Invitation revoked', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to revoke invitation', color: 'error' })
+  }
+}
+
+async function removeMemberFromHousehold(memberId: string) {
+  try {
+    await removeMember(memberId)
+    toast.add({ title: 'Member removed', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to remove member', color: 'error' })
+  }
+}
+
+async function leaveCurrentHousehold() {
+  leavingHousehold.value = true
+  try {
+    await leaveHousehold()
+    await loadAccounts()
+    toast.add({ title: 'You left the household', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to leave household', color: 'error' })
+  } finally {
+    leavingHousehold.value = false
+  }
+}
+
+async function onAccountVisibilityChange(accountId: string, value: unknown) {
+  const nextVisibility = typeof value === 'string'
+    ? value
+    : (value && typeof value === 'object' && 'value' in value ? String((value as any).value) : '')
+
+  if (!nextVisibility) return
+
+  try {
+    const updated = await $fetch<Account>(`/api/accounts/${accountId}/visibility`, {
+      method: 'PUT',
+      body: { visibility: nextVisibility },
+    })
+    const idx = accounts.value.findIndex(account => account.id === updated.id)
+    if (idx !== -1) {
+      accounts.value[idx] = {
+        ...accounts.value[idx],
+        ...updated,
+      }
+    }
+    toast.add({ title: 'Account visibility updated', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update account visibility', color: 'error' })
+  }
+}
+
+async function saveSplitDefaults() {
+  savingSplitDefaults.value = true
+  try {
+    await updateSplitDefaults({
+      globalDefault: {
+        splitType: splitGlobal.value.splitType,
+        customPercentage: splitGlobal.value.splitType === 'custom'
+          ? Math.min(1, Math.max(0, splitGlobal.value.customPercentage / 100))
+          : undefined,
+      },
+      categoryOverrides: splitCategoryOverrides.value.map((override) => ({
+        categoryId: override.categoryId,
+        splitType: override.splitType,
+        customPercentage: override.splitType === 'custom'
+          ? Math.min(1, Math.max(0, override.customPercentage / 100))
+          : undefined,
+      })),
+    })
+    syncHouseholdDrafts()
+    toast.add({ title: 'Split defaults updated', color: 'success' })
+  } catch (error: any) {
+    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update split defaults', color: 'error' })
+  } finally {
+    savingSplitDefaults.value = false
+  }
+}
+
+async function copyInviteLink(path: string) {
+  try {
+    const inviteUrl = `${window.location.origin}${path}`
+    await navigator.clipboard.writeText(inviteUrl)
+    toast.add({ title: 'Invite link copied', color: 'success' })
+  } catch {
+    toast.add({ title: 'Unable to copy invite link', color: 'error' })
   }
 }
 
@@ -943,7 +1353,28 @@ async function deleteRule(id: string) {
 }
 
 onMounted(async () => {
-  await Promise.all([loadAccounts(), loadSyncStatus(), loadCategories(), loadCategorizationRules()])
+  await Promise.all([
+    loadAccounts(),
+    loadSyncStatus(),
+    loadCategories(),
+    loadCategorizationRules(),
+    fetchHousehold(),
+  ])
+  syncHouseholdDrafts()
+})
+
+watch(
+  () => [household.value?.id, categories.value.length, splitDefaults.value.length],
+  () => {
+    syncHouseholdDrafts()
+  },
+)
+
+watch(showInviteModal, (open) => {
+  if (open) return
+  inviteEmail.value = ''
+  inviteError.value = ''
+  latestInviteLink.value = ''
 })
 </script>
 

@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
-import { accounts } from '../../database/schema'
+import { eq } from 'drizzle-orm'
+import { accounts, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 const VALID_TYPES = ['checking', 'savings', 'credit_card'] as const
@@ -35,6 +36,16 @@ export default defineEventHandler(async (event) => {
       : null
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  const requestedVisibility = visibility ?? 'private'
+  if ((requestedVisibility === 'shared' || requestedVisibility === 'balance_only') && !dbUser?.householdId) {
+    throw createError({ statusCode: 400, statusMessage: 'Join a household before sharing an account' })
+  }
 
   const [created] = await db
     .insert(accounts)
@@ -47,7 +58,8 @@ export default defineEventHandler(async (event) => {
       peakBalance: type === 'credit_card' ? peakBalanceCents : undefined,
       creditLimit: creditLimitCents ?? undefined,
       interestRate: interestRateDecimal ?? undefined,
-      visibility: visibility ?? 'private',
+      visibility: requestedVisibility,
+      householdId: requestedVisibility === 'private' ? null : (dbUser?.householdId ?? null),
       createdAt: new Date().toISOString(),
     })
     .returning()

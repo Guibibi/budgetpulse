@@ -3,8 +3,10 @@ definePageMeta({ layout: 'default', middleware: 'auth' })
 
 interface PulseData {
   pulse: number
+  isHousehold: boolean
   breakdown: {
     checkingBalance: number
+    sharedCheckingBalance: number
     upcomingBills: number
     minDebtPayments: number
     debtCardCount: number
@@ -81,6 +83,19 @@ interface SubscriptionSummaryResponse {
   }>
 }
 
+interface HouseholdSummaryResponse {
+  combinedPulse: number
+  sharedExpensesThisMonth: {
+    total: number
+    byMember: Array<{
+      userId: string
+      name: string
+      amount: number
+    }>
+    difference: number
+  }
+}
+
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
 const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
 const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
@@ -89,6 +104,12 @@ const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryRe
 const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary>('/api/debt/overview')
 const { data: savingsSummary, pending: savingsPending } = useFetch<SavingsSummaryResponse>('/api/savings/summary')
 const { data: subscriptionsSummary, pending: subscriptionsPending } = useFetch<SubscriptionSummaryResponse>('/api/subscriptions/summary')
+const { hasPartner, fetchHousehold } = useHousehold()
+const {
+  data: householdSummary,
+  pending: householdPending,
+  refresh: refreshHouseholdSummary,
+} = useFetch<HouseholdSummaryResponse>('/api/household/summary', { immediate: false })
 
 const showAddModal = ref(false)
 const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
@@ -135,6 +156,30 @@ const debtProgress = computed(() => {
   const paid = baseline - debtSummary.value.totalDebt
   return Math.max(0, Math.min(100, (paid / baseline) * 100))
 })
+
+const householdCoverageText = computed(() => {
+  if (!householdSummary.value) return ''
+  const byMember = householdSummary.value.sharedExpensesThisMonth.byMember
+  if (byMember.length < 2) return ''
+
+  const difference = householdSummary.value.sharedExpensesThisMonth.difference
+  if (difference === 0) {
+    return `${byMember[0].name} and ${byMember[1].name} split shared expenses evenly.`
+  }
+
+  if (difference > 0) {
+    return `${byMember[0].name} covered ${formatMoney(Math.abs(difference))} more.`
+  }
+
+  return `${byMember[1].name} covered ${formatMoney(Math.abs(difference))} more.`
+})
+
+onMounted(async () => {
+  await fetchHousehold()
+  if (hasPartner.value) {
+    await refreshHouseholdSummary()
+  }
+})
 </script>
 
 <template>
@@ -156,6 +201,36 @@ const debtProgress = computed(() => {
         <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
           <p class="text-gray-400 text-sm text-center px-4">Add a checking account to see your Pulse</p>
         </div>
+      </div>
+    </div>
+
+    <!-- Household snapshot -->
+    <div
+      v-if="hasPartner"
+      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+    >
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Household</h2>
+        <NuxtLink to="/household" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View household details →
+        </NuxtLink>
+      </div>
+
+      <div v-if="householdPending" class="space-y-2">
+        <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
+      <div v-else-if="householdSummary" class="space-y-2">
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          Combined pulse:
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(householdSummary.combinedPulse) }}</span>
+        </p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          Shared expenses this month:
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(householdSummary.sharedExpensesThisMonth.total) }}</span>
+        </p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          {{ householdCoverageText }}
+        </p>
       </div>
     </div>
 

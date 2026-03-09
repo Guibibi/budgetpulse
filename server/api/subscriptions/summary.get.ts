@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { subscriptions } from '../../database/schema'
+import { eq, or } from 'drizzle-orm'
+import { subscriptions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import { reconcileStaleSubscriptionStatuses } from '../../utils/subscriptions'
 
@@ -15,12 +15,33 @@ export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
   const db = useDB()
 
-  await reconcileStaleSubscriptionStatuses(db, sessionUser.id)
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  if (dbUser?.householdId) {
+    const members = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.householdId, dbUser.householdId))
+    await Promise.all(members.map(member => reconcileStaleSubscriptionStatuses(db, member.id)))
+  } else {
+    await reconcileStaleSubscriptionStatuses(db, sessionUser.id)
+  }
 
   const rows = await db
     .select()
     .from(subscriptions)
-    .where(and(eq(subscriptions.userId, sessionUser.id)))
+    .where(
+      dbUser?.householdId
+        ? or(
+            eq(subscriptions.userId, sessionUser.id),
+            eq(subscriptions.householdId, dbUser.householdId),
+          )
+        : eq(subscriptions.userId, sessionUser.id),
+    )
 
   const active = rows.filter(row => row.status === 'active')
   const flaggedCount = rows.filter(row => row.status === 'flagged').length

@@ -1,16 +1,18 @@
 <script setup lang="ts">
 const { user, logout } = useAuth()
+const { hasPartner, fetchHousehold } = useHousehold()
 const route = useRoute()
 
-const navLinks = [
+const navLinks = computed(() => [
   { label: 'Dashboard', to: '/', icon: 'i-heroicons-home' },
   { label: 'Budget', to: '/budget', icon: 'i-heroicons-chart-bar-square' },
   { label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' },
   { label: 'Debt', to: '/debt', icon: 'i-heroicons-credit-card' },
   { label: 'Subscriptions', to: '/subscriptions', icon: 'i-heroicons-arrow-path' },
+  ...(hasPartner.value ? [{ label: 'Household', to: '/household', icon: 'i-heroicons-user-group' }] : []),
   { label: 'Transactions', to: '/transactions', icon: 'i-heroicons-arrows-right-left' },
   { label: 'Settings', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
-]
+])
 
 function isActive(to: string) {
   if (to === '/') return route.path === '/'
@@ -20,6 +22,12 @@ function isActive(to: string) {
 async function handleLogout() {
   await logout()
 }
+
+onMounted(async () => {
+  if (user.value) {
+    await fetchHousehold()
+  }
+})
 </script>
 
 <template>

@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { accounts, subscriptions } from '../../database/schema'
+import { accounts, subscriptions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import {
   calculateAnnualCost,
@@ -10,6 +10,7 @@ import {
   subscriptionDollarsToCents,
   type SubscriptionFrequency,
 } from '../../utils/subscriptions'
+import { canAccessAccount } from '../../utils/household'
 
 const VALID_FREQUENCIES: SubscriptionFrequency[] = ['monthly', 'yearly', 'weekly']
 
@@ -25,6 +26,7 @@ export default defineEventHandler(async (event) => {
     accountId,
     nextBilling,
     notes,
+    isHousehold,
   } = body ?? {}
 
   if (!name || typeof name !== 'string' || !name.trim()) {
@@ -59,6 +61,15 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  if (isHousehold === true && !dbUser?.householdId) {
+    throw createError({ statusCode: 400, statusMessage: 'Join a household before creating shared subscriptions' })
+  }
 
   let accountName: string | null = null
   let normalizedAccountId: string | null = null
@@ -70,11 +81,16 @@ export default defineEventHandler(async (event) => {
     const account = await db
       .select({ id: accounts.id, name: accounts.name })
       .from(accounts)
-      .where(and(eq(accounts.id, accountId), eq(accounts.userId, sessionUser.id)))
+      .where(eq(accounts.id, accountId))
       .get()
 
     if (!account) {
       throw createError({ statusCode: 404, statusMessage: 'Account not found' })
+    }
+
+    const access = await canAccessAccount(db, sessionUser.id, accountId)
+    if (!access.canViewTransactions) {
+      throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
     }
 
     normalizedAccountId = account.id
@@ -106,7 +122,7 @@ export default defineEventHandler(async (event) => {
     .values({
       id: nanoid(),
       userId: sessionUser.id,
-      householdId: null,
+      householdId: isHousehold === true ? (dbUser?.householdId ?? null) : null,
       name: name.trim(),
       amount: amountCents,
       frequency,

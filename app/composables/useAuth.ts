@@ -2,6 +2,9 @@ interface AuthUser {
   id: string
   name: string
   email: string
+  householdId: string | null
+  householdName: string | null
+  role: 'owner' | 'partner'
 }
 
 const user = ref<AuthUser | null>(null)
@@ -22,22 +25,22 @@ export function useAuth() {
     }
   }
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, redirectTo = '/') {
     const data = await $fetch<{ user: AuthUser }>('/api/auth/login', {
       method: 'POST',
       body: { email, password },
     })
     user.value = data.user
-    await router.push('/')
+    await router.push(redirectTo)
   }
 
-  async function register(name: string, email: string, password: string) {
+  async function register(name: string, email: string, password: string, redirectTo = '/') {
     const data = await $fetch<{ user: AuthUser }>('/api/auth/register', {
       method: 'POST',
       body: { name, email, password },
     })
     user.value = data.user
-    await router.push('/')
+    await router.push(redirectTo)
   }
 
   async function logout() {

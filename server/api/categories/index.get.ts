@@ -23,5 +23,8 @@ export default defineEventHandler(async (event) => {
     .from(categories)
     .where(or(...conditions))
 
-  return rows
+  return rows.map(category => ({
+    ...category,
+    isHousehold: category.householdId != null,
+  }))
 })

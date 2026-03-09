@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { allocationRules, savingsBuckets, savingsTransactions } from '../../database/schema'
+import { and, eq, or } from 'drizzle-orm'
+import { allocationRules, savingsBuckets, savingsTransactions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -11,11 +11,26 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
 
   const existing = await db
     .select()
     .from(savingsBuckets)
-    .where(and(eq(savingsBuckets.id, id), eq(savingsBuckets.userId, sessionUser.id)))
+    .where(
+      and(
+        eq(savingsBuckets.id, id),
+        dbUser?.householdId
+          ? or(
+              eq(savingsBuckets.userId, sessionUser.id),
+              eq(savingsBuckets.householdId, dbUser.householdId),
+            )
+          : eq(savingsBuckets.userId, sessionUser.id),
+      ),
+    )
     .get()
 
   if (!existing) {

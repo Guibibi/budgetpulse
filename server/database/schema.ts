@@ -20,6 +20,25 @@ export const households = sqliteTable('households', {
   createdAt: text('created_at').notNull(),
 })
 
+export const householdInvitations = sqliteTable('household_invitations', {
+  id: text('id').primaryKey(),
+  householdId: text('household_id').notNull().references(() => households.id),
+  invitedBy: text('invited_by').notNull().references(() => users.id),
+  email: text('email').notNull(),
+  token: text('token').notNull().unique(),
+  status: text('status', { enum: ['pending', 'accepted', 'expired', 'revoked'] }).notNull().default('pending'),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+})
+
+export const householdSplitDefaults = sqliteTable('household_split_defaults', {
+  id: text('id').primaryKey(),
+  householdId: text('household_id').notNull().references(() => households.id),
+  categoryId: text('category_id').references(() => categories.id),
+  splitType: text('split_type', { enum: ['equal', 'custom', 'mine', 'theirs'] }).notNull().default('equal'),
+  customPercentage: real('custom_percentage'),
+})
+
 // ─── Accounts ────────────────────────────────────────────────────────────────
 
 export const accounts = sqliteTable('accounts', {
@@ -180,6 +199,8 @@ export type NewCategorizationRule = typeof categorizationRules.$inferInsert
 export type User = typeof users.$inferSelect
 export type NewUser = typeof users.$inferInsert
 export type Household = typeof households.$inferSelect
+export type HouseholdInvitation = typeof householdInvitations.$inferSelect
+export type HouseholdSplitDefault = typeof householdSplitDefaults.$inferSelect
 export type Account = typeof accounts.$inferSelect
 export type NewAccount = typeof accounts.$inferInsert
 export type Transaction = typeof transactions.$inferSelect

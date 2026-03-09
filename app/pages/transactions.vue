@@ -7,7 +7,15 @@
 
     <!-- Filters -->
     <UCard>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <UFormField label="Scope">
+          <USelect
+            v-model="filters.scope"
+            :options="scopeOptions"
+            placeholder="All"
+          />
+        </UFormField>
+
         <UFormField label="Account">
           <USelect
             v-model="filters.accountId"
@@ -32,7 +40,7 @@
           <UInput v-model="filters.endDate" type="date" />
         </UFormField>
 
-        <UFormField label="Search" class="sm:col-span-2 lg:col-span-4">
+        <UFormField label="Search" class="sm:col-span-2 lg:col-span-5">
           <UInput v-model="filters.search" placeholder="Search description..." icon="i-heroicons-magnifying-glass" />
         </UFormField>
       </div>
@@ -86,6 +94,28 @@
           >
             Uncategorized
           </UButton>
+        </template>
+        <template #accountName-cell="{ row }">
+          <div class="text-sm">
+            <p>{{ row.original.accountName }}</p>
+            <p v-if="row.original.accountOwnerName && !row.original.isOwnAccount" class="text-xs text-gray-500">
+              Owner: {{ row.original.accountOwnerName }}
+            </p>
+          </div>
+        </template>
+        <template #splitType-cell="{ row }">
+          <div v-if="row.original.isSharedAccount && row.original.amount < 0" class="flex items-center gap-2">
+            <HouseholdSplit
+              :transaction-id="row.original.id"
+              :current-split-type="row.original.splitType"
+              :amount="row.original.amount"
+              @update:split-type="updateTransactionSplit(row.original, $event)"
+            />
+          </div>
+          <span v-else class="text-xs text-gray-400">—</span>
+        </template>
+        <template #assignedToName-cell="{ row }">
+          <span class="text-sm">{{ row.original.assignedToName ?? '—' }}</span>
         </template>
         <template #actions-cell="{ row }">
           <div class="flex gap-2">
@@ -165,6 +195,10 @@ interface Transaction {
   id: string
   accountId: string
   accountName: string | null
+  accountOwnerName: string | null
+  accountVisibility: 'shared' | 'private' | 'balance_only' | null
+  isOwnAccount: boolean
+  isSharedAccount: boolean
   categoryId: string | null
   categoryName: string | null
   amount: number
@@ -173,11 +207,16 @@ interface Transaction {
   isRecurring: boolean
   isPending: boolean
   simplefinId: string | null
+  splitType: 'equal' | 'custom' | 'mine' | 'theirs' | null
+  assignedTo: string | null
+  assignedToName: string | null
 }
 
 interface Account {
   id: string
   name: string
+  visibility?: 'shared' | 'private' | 'balance_only'
+  isOwn?: boolean
 }
 
 interface Category {
@@ -203,6 +242,7 @@ const limit = 50
 const totalPages = computed(() => Math.ceil(total.value / limit))
 
 const filters = ref({
+  scope: 'all',
   accountId: '',
   categoryId: '',
   startDate: '',
@@ -215,8 +255,16 @@ const columns = [
   { accessorKey: 'description', header: 'Description' },
   { accessorKey: 'categoryName', header: 'Category' },
   { accessorKey: 'accountName', header: 'Account' },
+  { accessorKey: 'splitType', header: 'Split' },
+  { accessorKey: 'assignedToName', header: 'Assigned' },
   { accessorKey: 'amount', header: 'Amount' },
   { id: 'actions', header: '' },
+]
+
+const scopeOptions = [
+  { label: 'All', value: 'all' },
+  { label: 'Shared', value: 'shared' },
+  { label: 'Personal', value: 'personal' },
 ]
 
 const accountFilterOptions = computed(() => [
@@ -274,7 +322,7 @@ function transactionToForm(tx: Transaction) {
 }
 
 function clearFilters() {
-  filters.value = { accountId: '', categoryId: '', startDate: '', endDate: '', search: '' }
+  filters.value = { scope: 'all', accountId: '', categoryId: '', startDate: '', endDate: '', search: '' }
   categoryBudgetContext.value = null
   loadTransactions(1)
 }
@@ -305,6 +353,7 @@ async function loadTransactions(page = currentPage.value) {
   loading.value = true
   try {
     const params: Record<string, string | number> = { page, limit }
+    if (filters.value.scope) params.scope = filters.value.scope
     if (filters.value.accountId) params.accountId = filters.value.accountId
     if (filters.value.categoryId) params.categoryId = filters.value.categoryId
     if (filters.value.startDate) params.startDate = filters.value.startDate
@@ -325,9 +374,28 @@ async function loadTransactions(page = currentPage.value) {
   }
 }
 
+async function updateTransactionSplit(
+  transaction: Transaction,
+  splitType: 'equal' | 'custom' | 'mine' | 'theirs',
+) {
+  try {
+    await $fetch(`/api/transactions/${transaction.id}/split`, {
+      method: 'PUT',
+      body: { splitType },
+    })
+    await loadTransactions(currentPage.value)
+  } catch (error: any) {
+    toast.add({
+      title: error?.data?.statusMessage ?? 'Failed to update split',
+      color: 'error',
+    })
+  }
+}
+
 async function loadAccounts() {
   try {
-    accounts.value = await $fetch<Account[]>('/api/accounts')
+    const rows = await $fetch<Account[]>('/api/accounts')
+    accounts.value = rows.filter(account => account.isOwn || account.visibility !== 'balance_only')
   } catch {
     accounts.value = []
   }
@@ -493,6 +561,9 @@ watch(
 )
 
 onMounted(() => {
+  if (typeof route.query.scope === 'string' && ['all', 'shared', 'personal'].includes(route.query.scope)) {
+    filters.value.scope = route.query.scope
+  }
   if (typeof route.query.accountId === 'string') {
     filters.value.accountId = route.query.accountId
   }

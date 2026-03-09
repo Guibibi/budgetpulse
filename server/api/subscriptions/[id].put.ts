@@ -1,8 +1,9 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, or } from 'drizzle-orm'
 import {
   accounts,
   categories,
   subscriptions,
+  users,
   type Subscription,
 } from '../../database/schema'
 import { useDB } from '../../utils/db'
@@ -15,6 +16,7 @@ import {
   type SubscriptionFrequency,
   type SubscriptionStatus,
 } from '../../utils/subscriptions'
+import { canAccessAccount } from '../../utils/household'
 
 const VALID_FREQUENCIES: SubscriptionFrequency[] = ['monthly', 'yearly', 'weekly']
 const VALID_STATUSES: SubscriptionStatus[] = ['active', 'cancelled', 'flagged', 'stale']
@@ -28,6 +30,7 @@ interface SubscriptionDetailRow {
 async function loadSubscription(
   db: ReturnType<typeof useDB>,
   userId: string,
+  householdId: string | null,
   id: string,
 ): Promise<SubscriptionDetailRow | null> {
   const row = await db
@@ -39,7 +42,17 @@ async function loadSubscription(
     .from(subscriptions)
     .leftJoin(accounts, eq(accounts.id, subscriptions.accountId))
     .leftJoin(categories, eq(categories.id, subscriptions.categoryId))
-    .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, userId)))
+    .where(
+      and(
+        eq(subscriptions.id, id),
+        householdId
+          ? or(
+              eq(subscriptions.userId, userId),
+              eq(subscriptions.householdId, householdId),
+            )
+          : eq(subscriptions.userId, userId),
+      ),
+    )
     .get()
 
   return row ?? null
@@ -54,7 +67,13 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  const existing = await loadSubscription(db, sessionUser.id, id)
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  const existing = await loadSubscription(db, sessionUser.id, dbUser?.householdId ?? null, id)
 
   if (!existing) {
     throw createError({ statusCode: 404, statusMessage: 'Subscription not found' })
@@ -70,6 +89,7 @@ export default defineEventHandler(async (event) => {
     nextBilling,
     status,
     notes,
+    isHousehold,
   } = body ?? {}
 
   const updates: Partial<typeof subscriptions.$inferInsert> = {}
@@ -131,11 +151,16 @@ export default defineEventHandler(async (event) => {
       const account = await db
         .select({ id: accounts.id })
         .from(accounts)
-        .where(and(eq(accounts.id, accountId), eq(accounts.userId, sessionUser.id)))
+        .where(eq(accounts.id, accountId))
         .get()
 
       if (!account) {
         throw createError({ statusCode: 404, statusMessage: 'Account not found' })
+      }
+
+      const access = await canAccessAccount(db, sessionUser.id, accountId)
+      if (!access.canViewTransactions) {
+        throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
       }
 
       updates.accountId = account.id
@@ -168,6 +193,18 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  if (isHousehold !== undefined) {
+    if (typeof isHousehold !== 'boolean') {
+      throw createError({ statusCode: 400, statusMessage: 'isHousehold must be a boolean' })
+    }
+
+    if (isHousehold && !dbUser?.householdId) {
+      throw createError({ statusCode: 400, statusMessage: 'Join a household before sharing subscriptions' })
+    }
+
+    updates.householdId = isHousehold ? (dbUser?.householdId ?? null) : null
+  }
+
   const nextAmount = updates.amount ?? existing.subscription.amount
   const nextFrequency = (updates.frequency ?? existing.subscription.frequency) as SubscriptionFrequency
 
@@ -179,10 +216,10 @@ export default defineEventHandler(async (event) => {
     await db
       .update(subscriptions)
       .set(updates)
-      .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, sessionUser.id)))
+      .where(eq(subscriptions.id, id))
   }
 
-  const updated = await loadSubscription(db, sessionUser.id, id)
+  const updated = await loadSubscription(db, sessionUser.id, dbUser?.householdId ?? null, id)
 
   if (!updated) {
     throw createError({ statusCode: 404, statusMessage: 'Subscription not found' })

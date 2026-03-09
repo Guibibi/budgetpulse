@@ -1,4 +1,4 @@
-import { eq, and, gte, lte, lt, inArray, isNotNull, or } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, lt, ne, or } from 'drizzle-orm'
 import { accounts, categories, recurringExpenses, savingsBuckets, transactions, users } from '../database/schema'
 import { useDB } from '../utils/db'
 
@@ -9,28 +9,53 @@ export default defineEventHandler(async (event) => {
   const dbUser = await db.select().from(users).where(eq(users.id, sessionUser.id)).get()
   if (!dbUser) throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
 
-  // ── Checking balances ──────────────────────────────────────────────────────
-  const checkingAccounts = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.userId, dbUser.id), eq(accounts.type, 'checking')))
+  const accessibleAccounts = dbUser.householdId
+    ? await db
+        .select({
+          id: accounts.id,
+          type: accounts.type,
+          balance: accounts.balance,
+          householdId: accounts.householdId,
+          visibility: accounts.visibility,
+        })
+        .from(accounts)
+        .where(
+          or(
+            eq(accounts.userId, dbUser.id),
+            and(
+              eq(accounts.householdId, dbUser.householdId),
+              ne(accounts.visibility, 'private'),
+            ),
+          ),
+        )
+    : await db
+        .select({
+          id: accounts.id,
+          type: accounts.type,
+          balance: accounts.balance,
+          householdId: accounts.householdId,
+          visibility: accounts.visibility,
+        })
+        .from(accounts)
+        .where(eq(accounts.userId, dbUser.id))
 
-  const checkingBalanceCents = checkingAccounts.reduce((sum, a) => sum + a.balance, 0)
+  const allAccountIds = accessibleAccounts.map(account => account.id)
 
-  // ── Upcoming bills before payday (next 14 days) ────────────────────────────
+  const checkingAccounts = accessibleAccounts.filter(account => account.type === 'checking')
+  const checkingBalanceCents = checkingAccounts.reduce((sum, account) => sum + account.balance, 0)
+
+  const sharedCheckingBalanceCents = dbUser.householdId
+    ? checkingAccounts
+        .filter(account => account.householdId === dbUser.householdId && account.visibility !== 'private')
+        .reduce((sum, account) => sum + account.balance, 0)
+    : 0
+
   const today = new Date()
   const in14Days = new Date(today)
   in14Days.setDate(today.getDate() + 14)
 
   const todayStr = today.toISOString().slice(0, 10)
   const in14DaysStr = in14Days.toISOString().slice(0, 10)
-
-  // Get all account IDs that belong to this user
-  const allUserAccounts = await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(eq(accounts.userId, dbUser.id))
-  const allAccountIds = allUserAccounts.map(a => a.id)
 
   let upcomingBillsCents = 0
   if (allAccountIds.length > 0) {
@@ -41,37 +66,42 @@ export default defineEventHandler(async (event) => {
         and(
           inArray(recurringExpenses.accountId, allAccountIds),
           gte(recurringExpenses.nextDue, todayStr),
-          lte(recurringExpenses.nextDue, in14DaysStr),
+          lt(recurringExpenses.nextDue, in14DaysStr),
         ),
       )
-    upcomingBillsCents = upcoming.reduce((s, r) => s + Math.abs(r.amount), 0)
+    upcomingBillsCents = upcoming.reduce((sum, expense) => sum + Math.abs(expense.amount), 0)
   }
 
-  // ── Minimum debt payments (credit card accounts) ──────────────────────────
-  const creditCards = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.userId, dbUser.id), eq(accounts.type, 'credit_card')))
-
-  // Minimum payment: max(2% of balance, $10) for each card with a positive balance
-  const minDebtPaymentsCents = creditCards.reduce((s, card) => {
-    const balance = Math.abs(card.balance) // balance stored negative for credit cards owed
-    if (balance <= 0) return s
-    const minPayment = Math.max(Math.round(balance * 0.02), 1000) // 2% or $10
-    return s + minPayment
+  const creditCards = accessibleAccounts.filter(account => account.type === 'credit_card')
+  const minDebtPaymentsCents = creditCards.reduce((sum, card) => {
+    const balance = Math.abs(card.balance)
+    if (balance <= 0) return sum
+    const minPayment = Math.max(Math.round(balance * 0.02), 1000)
+    return sum + minPayment
   }, 0)
   const debtCardCount = creditCards.filter(card => Math.abs(card.balance) > 0).length
 
-  // ── Active savings bucket contributions ───────────────────────────────────
-  const activeBuckets = await db
-    .select()
-    .from(savingsBuckets)
-    .where(and(eq(savingsBuckets.userId, dbUser.id), eq(savingsBuckets.status, 'active')))
+  const activeBuckets = dbUser.householdId
+    ? await db
+        .select()
+        .from(savingsBuckets)
+        .where(
+          and(
+            eq(savingsBuckets.status, 'active'),
+            or(
+              eq(savingsBuckets.userId, dbUser.id),
+              eq(savingsBuckets.householdId, dbUser.householdId),
+            ),
+          ),
+        )
+    : await db
+        .select()
+        .from(savingsBuckets)
+        .where(and(eq(savingsBuckets.userId, dbUser.id), eq(savingsBuckets.status, 'active')))
 
-  const savingsContributionsCents = activeBuckets.reduce((s, b) => s + b.monthlyContribution, 0)
+  const savingsContributionsCents = activeBuckets.reduce((sum, bucket) => sum + bucket.monthlyContribution, 0)
   const savingsBucketCount = activeBuckets.length
 
-  // ── Pending transactions (outgoing) ──────────────────────────────────────
   let pendingCents = 0
   if (allAccountIds.length > 0) {
     const pendingTxns = await db
@@ -84,10 +114,9 @@ export default defineEventHandler(async (event) => {
           lt(transactions.amount, 0),
         ),
       )
-    pendingCents = pendingTxns.reduce((s, t) => s + Math.abs(t.amount), 0)
+    pendingCents = pendingTxns.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
   }
 
-  // ── Budget status (informational) ────────────────────────────────────────
   const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
   const nextMonthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1))
   const monthStartStr = monthStart.toISOString().slice(0, 10)
@@ -127,7 +156,6 @@ export default defineEventHandler(async (event) => {
 
   const budgetPercentUsed = totalBudgetedCents > 0 ? (totalSpentCents / totalBudgetedCents) * 100 : 0
 
-  // ── Pulse calculation ─────────────────────────────────────────────────────
   const pulseCents =
     checkingBalanceCents -
     upcomingBillsCents -
@@ -137,8 +165,10 @@ export default defineEventHandler(async (event) => {
 
   return {
     pulse: pulseCents / 100,
+    isHousehold: dbUser.householdId != null,
     breakdown: {
       checkingBalance: checkingBalanceCents / 100,
+      sharedCheckingBalance: sharedCheckingBalanceCents / 100,
       upcomingBills: upcomingBillsCents / 100,
       minDebtPayments: minDebtPaymentsCents / 100,
       debtCardCount,

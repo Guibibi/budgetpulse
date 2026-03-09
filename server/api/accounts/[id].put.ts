@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm'
-import { accounts } from '../../database/schema'
+import { accounts, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 const VALID_TYPES = ['checking', 'savings', 'credit_card'] as const
+const VALID_VISIBILITY = ['shared', 'private', 'balance_only'] as const
 
 export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
@@ -61,7 +62,25 @@ export default defineEventHandler(async (event) => {
   }
 
   if (visibility !== undefined) {
+    if (!VALID_VISIBILITY.includes(visibility)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `visibility must be one of: ${VALID_VISIBILITY.join(', ')}`,
+      })
+    }
+
+    const dbUser = await db
+      .select({ householdId: users.householdId })
+      .from(users)
+      .where(eq(users.id, sessionUser.id))
+      .get()
+
+    if ((visibility === 'shared' || visibility === 'balance_only') && !dbUser?.householdId) {
+      throw createError({ statusCode: 400, statusMessage: 'Join a household before sharing an account' })
+    }
+
     updates.visibility = visibility
+    updates.householdId = visibility === 'private' ? null : (dbUser?.householdId ?? null)
   }
 
   if (nextType === 'credit_card') {

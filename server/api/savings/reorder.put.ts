@@ -1,5 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm'
-import { savingsBuckets } from '../../database/schema'
+import { and, eq, inArray, or } from 'drizzle-orm'
+import { savingsBuckets, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 interface ReorderItem {
@@ -45,14 +45,29 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
 
-  const ownedBuckets = await db
+  const accessibleBuckets = await db
     .select({ id: savingsBuckets.id })
     .from(savingsBuckets)
-    .where(and(eq(savingsBuckets.userId, sessionUser.id), inArray(savingsBuckets.id, ids)))
+    .where(
+      and(
+        inArray(savingsBuckets.id, ids),
+        dbUser?.householdId
+          ? or(
+              eq(savingsBuckets.userId, sessionUser.id),
+              eq(savingsBuckets.householdId, dbUser.householdId),
+            )
+          : eq(savingsBuckets.userId, sessionUser.id),
+      ),
+    )
 
-  if (ownedBuckets.length !== ids.length) {
-    throw createError({ statusCode: 403, statusMessage: 'One or more buckets do not belong to this user' })
+  if (accessibleBuckets.length !== ids.length) {
+    throw createError({ statusCode: 403, statusMessage: 'One or more buckets are not accessible' })
   }
 
   db.transaction((tx) => {

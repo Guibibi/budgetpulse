@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { subscriptions } from '../../database/schema'
+import { and, eq, or } from 'drizzle-orm'
+import { subscriptions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -11,11 +11,26 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
 
   const existing = await db
     .select({ id: subscriptions.id })
     .from(subscriptions)
-    .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, sessionUser.id)))
+    .where(
+      and(
+        eq(subscriptions.id, id),
+        dbUser?.householdId
+          ? or(
+              eq(subscriptions.userId, sessionUser.id),
+              eq(subscriptions.householdId, dbUser.householdId),
+            )
+          : eq(subscriptions.userId, sessionUser.id),
+      ),
+    )
     .get()
 
   if (!existing) {
@@ -24,7 +39,7 @@ export default defineEventHandler(async (event) => {
 
   await db
     .delete(subscriptions)
-    .where(and(eq(subscriptions.id, id), eq(subscriptions.userId, sessionUser.id)))
+    .where(eq(subscriptions.id, id))
 
   return { success: true }
 })

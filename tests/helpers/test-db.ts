@@ -10,6 +10,7 @@ const MIGRATIONS = [
   '0002_safe_stature.sql',
   '0003_nostalgic_micromax.sql',
   '0004_savings_backfill.sql',
+  '0005_magenta_psylocke.sql',
 ]
 
 export function createTestDb() {

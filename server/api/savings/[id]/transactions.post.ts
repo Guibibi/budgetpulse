@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, or } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { savingsBuckets, savingsTransactions } from '../../../database/schema'
+import { savingsBuckets, savingsTransactions, users } from '../../../database/schema'
 import { useDB } from '../../../utils/db'
 import {
   calculateBucketProgress,
@@ -44,12 +44,27 @@ export default defineEventHandler(async (event) => {
   const db = useDB()
   const amountCents = dollarsToCents(amount)
   const nowIso = new Date().toISOString()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
 
   const result = db.transaction((tx) => {
     const bucket = tx
       .select()
       .from(savingsBuckets)
-      .where(and(eq(savingsBuckets.id, id), eq(savingsBuckets.userId, sessionUser.id)))
+      .where(
+        and(
+          eq(savingsBuckets.id, id),
+          dbUser?.householdId
+            ? or(
+                eq(savingsBuckets.userId, sessionUser.id),
+                eq(savingsBuckets.householdId, dbUser.householdId),
+              )
+            : eq(savingsBuckets.userId, sessionUser.id),
+        ),
+      )
       .get()
 
     if (!bucket) {

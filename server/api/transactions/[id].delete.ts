@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { accounts, transactions } from '../../database/schema'
 import { useDB } from '../../utils/db'
+import { canAccessAccount } from '../../utils/household'
 
 export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
@@ -21,7 +22,8 @@ export default defineEventHandler(async (event) => {
   if (!account) {
     throw createError({ statusCode: 404, statusMessage: 'Account not found' })
   }
-  if (account.userId !== sessionUser.id) {
+  const access = await canAccessAccount(db, sessionUser.id, account.id)
+  if (!access.canViewTransactions) {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   }
 

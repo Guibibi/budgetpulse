@@ -2,6 +2,7 @@ import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { accounts, transactions } from '../../database/schema'
 import { useDB } from '../../utils/db'
+import { canAccessAccount } from '../../utils/household'
 
 export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
@@ -27,12 +28,13 @@ export default defineEventHandler(async (event) => {
 
   const db = useDB()
 
-  // Verify account belongs to user
+  // Verify account is transaction-accessible for the user.
   const account = await db.select().from(accounts).where(eq(accounts.id, accountId)).get()
   if (!account) {
     throw createError({ statusCode: 404, statusMessage: 'Account not found' })
   }
-  if (account.userId !== sessionUser.id) {
+  const access = await canAccessAccount(db, sessionUser.id, accountId)
+  if (!access.canViewTransactions) {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   }
 

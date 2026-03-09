@@ -14,12 +14,27 @@ export default defineEventHandler(async (event) => {
   }
 
   // Fetch user's own accounts + shared household accounts
-  let rows: typeof accounts.$inferSelect[]
+  let rows: Array<typeof accounts.$inferSelect & { ownerName: string | null }>
 
   if (dbUser.householdId) {
     rows = await db
-      .select()
+      .select({
+        id: accounts.id,
+        userId: accounts.userId,
+        householdId: accounts.householdId,
+        name: accounts.name,
+        type: accounts.type,
+        balance: accounts.balance,
+        peakBalance: accounts.peakBalance,
+        creditLimit: accounts.creditLimit,
+        interestRate: accounts.interestRate,
+        simplefinId: accounts.simplefinId,
+        visibility: accounts.visibility,
+        createdAt: accounts.createdAt,
+        ownerName: users.name,
+      })
       .from(accounts)
+      .leftJoin(users, eq(users.id, accounts.userId))
       .where(
         or(
           eq(accounts.userId, dbUser.id),
@@ -30,12 +45,32 @@ export default defineEventHandler(async (event) => {
         ),
       )
   } else {
-    rows = await db.select().from(accounts).where(eq(accounts.userId, dbUser.id))
+    rows = await db
+      .select({
+        id: accounts.id,
+        userId: accounts.userId,
+        householdId: accounts.householdId,
+        name: accounts.name,
+        type: accounts.type,
+        balance: accounts.balance,
+        peakBalance: accounts.peakBalance,
+        creditLimit: accounts.creditLimit,
+        interestRate: accounts.interestRate,
+        simplefinId: accounts.simplefinId,
+        visibility: accounts.visibility,
+        createdAt: accounts.createdAt,
+        ownerName: users.name,
+      })
+      .from(accounts)
+      .leftJoin(users, eq(users.id, accounts.userId))
+      .where(eq(accounts.userId, dbUser.id))
   }
 
   // Return dollars instead of cents for balance and creditLimit
   return rows.map((a) => ({
     ...a,
+    ownerName: a.ownerName,
+    isOwn: a.userId === dbUser.id,
     balance: a.balance / 100,
     peakBalance: a.peakBalance != null ? a.peakBalance / 100 : null,
     creditLimit: a.creditLimit != null ? a.creditLimit / 100 : null,

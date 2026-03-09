@@ -1,6 +1,6 @@
-import { max, eq } from 'drizzle-orm'
+import { and, eq, max } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
-import { savingsBuckets } from '../../database/schema'
+import { savingsBuckets, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import { dollarsToCents, normalizeDate, serializeSavingsBucket } from '../../utils/savings'
 
@@ -15,6 +15,7 @@ export default defineEventHandler(async (event) => {
     monthlyContribution,
     targetDate,
     priority,
+    isHousehold,
   } = body ?? {}
 
   if (!name || typeof name !== 'string' || !name.trim()) {
@@ -46,11 +47,26 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  if (isHousehold === true && !dbUser?.householdId) {
+    throw createError({ statusCode: 400, statusMessage: 'Join a household before creating shared savings buckets' })
+  }
 
   const maxPriorityRow = await db
     .select({ maxPriority: max(savingsBuckets.priority) })
     .from(savingsBuckets)
-    .where(eq(savingsBuckets.userId, sessionUser.id))
+    .where(
+      isHousehold === true
+        ? and(
+            eq(savingsBuckets.householdId, dbUser?.householdId ?? ''),
+          )
+        : eq(savingsBuckets.userId, sessionUser.id),
+    )
     .get()
 
   const nextPriority =
@@ -63,6 +79,7 @@ export default defineEventHandler(async (event) => {
     .values({
       id: nanoid(),
       userId: sessionUser.id,
+      householdId: isHousehold === true ? (dbUser?.householdId ?? null) : null,
       name: name.trim(),
       icon: typeof icon === 'string' && icon.trim() ? icon.trim() : null,
       color: typeof color === 'string' && color.trim() ? color.trim() : null,

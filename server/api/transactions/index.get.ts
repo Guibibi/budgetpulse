@@ -1,6 +1,8 @@
-import { eq, and, like, gte, lte, desc, count, inArray, isNull } from 'drizzle-orm'
-import { accounts, transactions, categories } from '../../database/schema'
+import { and, count, desc, eq, gte, inArray, isNull, like, lte, ne, or } from 'drizzle-orm'
+import { accounts, categories, transactions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
+
+type ScopeFilter = 'all' | 'shared' | 'personal'
 
 export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
@@ -10,26 +12,82 @@ export default defineEventHandler(async (event) => {
   const limit = Math.min(200, Math.max(1, parseInt(String(query.limit ?? '50'), 10)))
   const offset = (page - 1) * limit
   const { accountId, categoryId, startDate, endDate, search } = query
+  const scope = (typeof query.scope === 'string' ? query.scope : 'all') as ScopeFilter
+
+  if (!['all', 'shared', 'personal'].includes(scope)) {
+    throw createError({ statusCode: 400, statusMessage: 'scope must be one of: all, shared, personal' })
+  }
 
   const db = useDB()
+  const dbUser = await db
+    .select({ id: users.id, householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
 
-  // Fetch user's account IDs
-  const userAccounts = await db
-    .select({ id: accounts.id })
-    .from(accounts)
-    .where(eq(accounts.userId, sessionUser.id))
+  if (!dbUser) {
+    throw createError({ statusCode: 401, statusMessage: 'User not found' })
+  }
 
-  const userAccountIds = userAccounts.map((a) => a.id)
+  const accountRows = dbUser.householdId
+    ? await db
+        .select({
+          id: accounts.id,
+          userId: accounts.userId,
+          visibility: accounts.visibility,
+          householdId: accounts.householdId,
+        })
+        .from(accounts)
+        .where(
+          or(
+            eq(accounts.userId, sessionUser.id),
+            and(
+              eq(accounts.householdId, dbUser.householdId),
+              ne(accounts.visibility, 'private'),
+            ),
+          ),
+        )
+    : await db
+        .select({
+          id: accounts.id,
+          userId: accounts.userId,
+          visibility: accounts.visibility,
+          householdId: accounts.householdId,
+        })
+        .from(accounts)
+        .where(eq(accounts.userId, sessionUser.id))
 
-  if (userAccountIds.length === 0) {
+  const transactionVisibleAccounts = accountRows
+    .filter(account => account.userId === sessionUser.id || account.visibility !== 'balance_only')
+    .map(account => account.id)
+
+  if (transactionVisibleAccounts.length === 0) {
     return { transactions: [], total: 0, page, totalPages: 0 }
   }
 
-  // Build where conditions
-  const conditions = [inArray(transactions.accountId, userAccountIds)]
+  const sharedAccountIds = accountRows
+    .filter(account => account.householdId === dbUser.householdId && account.visibility !== 'private')
+    .map(account => account.id)
+  const personalAccountIds = accountRows
+    .filter(account => !(account.householdId === dbUser.householdId && account.visibility !== 'private'))
+    .map(account => account.id)
+
+  const conditions = [inArray(transactions.accountId, transactionVisibleAccounts)]
+
+  if (scope === 'shared') {
+    if (sharedAccountIds.length === 0) {
+      return { transactions: [], total: 0, page, totalPages: 0 }
+    }
+    conditions.push(inArray(transactions.accountId, sharedAccountIds))
+  } else if (scope === 'personal') {
+    if (personalAccountIds.length === 0) {
+      return { transactions: [], total: 0, page, totalPages: 0 }
+    }
+    conditions.push(inArray(transactions.accountId, personalAccountIds))
+  }
 
   if (accountId && typeof accountId === 'string') {
-    if (!userAccountIds.includes(accountId)) {
+    if (!transactionVisibleAccounts.includes(accountId)) {
       throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
     }
     conditions.push(eq(transactions.accountId, accountId))
@@ -57,13 +115,11 @@ export default defineEventHandler(async (event) => {
 
   const whereClause = and(...conditions)
 
-  // Count total
   const [{ count: total }] = await db
     .select({ count: count() })
     .from(transactions)
     .where(whereClause)
 
-  // Fetch page
   const rows = await db
     .select()
     .from(transactions)
@@ -76,32 +132,58 @@ export default defineEventHandler(async (event) => {
     return { transactions: [], total, page, totalPages: Math.ceil(total / limit) }
   }
 
-  // Enrich with account name and category name
-  const accountIdSet = [...new Set(rows.map((r) => r.accountId))]
-  const categoryIdSet = [...new Set(rows.map((r) => r.categoryId).filter((id): id is string => id != null))]
+  const accountIdSet = [...new Set(rows.map(row => row.accountId))]
+  const categoryIdSet = [...new Set(rows.map(row => row.categoryId).filter((id): id is string => id != null))]
+  const assignedToSet = [...new Set(rows.map(row => row.assignedTo).filter((id): id is string => id != null))]
 
-  const accountRows = await db
-    .select({ id: accounts.id, name: accounts.name })
+  const accountMeta = await db
+    .select({
+      id: accounts.id,
+      name: accounts.name,
+      visibility: accounts.visibility,
+      ownerId: accounts.userId,
+      ownerName: users.name,
+    })
     .from(accounts)
+    .leftJoin(users, eq(users.id, accounts.userId))
     .where(inArray(accounts.id, accountIdSet))
 
-  const categoryRows =
-    categoryIdSet.length > 0
-      ? await db
-          .select({ id: categories.id, name: categories.name })
-          .from(categories)
-          .where(inArray(categories.id, categoryIdSet))
-      : []
+  const categoryRows = categoryIdSet.length > 0
+    ? await db
+        .select({ id: categories.id, name: categories.name })
+        .from(categories)
+        .where(inArray(categories.id, categoryIdSet))
+    : []
 
-  const accountMap = new Map(accountRows.map((a) => [a.id, a.name]))
-  const categoryMap = new Map(categoryRows.map((c) => [c.id, c.name]))
+  const assignedRows = assignedToSet.length > 0
+    ? await db
+        .select({ id: users.id, name: users.name })
+        .from(users)
+        .where(inArray(users.id, assignedToSet))
+    : []
 
-  const enriched = rows.map((tx) => ({
-    ...tx,
-    amount: tx.amount / 100,
-    accountName: accountMap.get(tx.accountId) ?? null,
-    categoryName: tx.categoryId ? (categoryMap.get(tx.categoryId) ?? null) : null,
-  }))
+  const accountMap = new Map(accountMeta.map(row => [row.id, row]))
+  const categoryMap = new Map(categoryRows.map(row => [row.id, row.name]))
+  const assignedMap = new Map(assignedRows.map(row => [row.id, row.name]))
+
+  const enriched = rows.map((tx) => {
+    const account = accountMap.get(tx.accountId)
+    const isOwnAccount = account?.ownerId === sessionUser.id
+    const isSharedAccount = account?.visibility === 'shared' || account?.visibility === 'balance_only'
+
+    return {
+      ...tx,
+      amount: tx.amount / 100,
+      accountName: account?.name ?? null,
+      accountOwnerName: account?.ownerName ?? null,
+      accountVisibility: account?.visibility ?? null,
+      isOwnAccount,
+      isSharedAccount,
+      categoryName: tx.categoryId ? (categoryMap.get(tx.categoryId) ?? null) : null,
+      assignedToName: tx.assignedTo ? (assignedMap.get(tx.assignedTo) ?? null) : null,
+      splitType: tx.splitType,
+    }
+  })
 
   return {
     transactions: enriched,

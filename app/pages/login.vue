@@ -2,6 +2,7 @@
 definePageMeta({ layout: false, middleware: 'guest' })
 
 const { login, register } = useAuth()
+const route = useRoute()
 
 const mode = ref<'login' | 'register'>('login')
 
@@ -15,11 +16,12 @@ async function handleSubmit() {
   errorMsg.value = ''
   loading.value = true
   try {
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     if (mode.value === 'login') {
-      await login(email.value, password.value)
+      await login(email.value, password.value, redirect)
     }
     else {
-      await register(name.value, email.value, password.value)
+      await register(name.value, email.value, password.value, redirect)
     }
   }
   catch (err: any) {

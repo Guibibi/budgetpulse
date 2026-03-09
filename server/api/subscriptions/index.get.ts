@@ -1,5 +1,5 @@
-import { and, eq } from 'drizzle-orm'
-import { accounts, categories, subscriptions } from '../../database/schema'
+import { and, eq, or } from 'drizzle-orm'
+import { accounts, categories, subscriptions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import {
   reconcileStaleSubscriptionStatuses,
@@ -34,7 +34,20 @@ export default defineEventHandler(async (event) => {
 
   await reconcileStaleSubscriptionStatuses(db, sessionUser.id)
 
-  const conditions = [eq(subscriptions.userId, sessionUser.id)]
+  const dbUser = await db
+    .select({ householdId: users.householdId })
+    .from(users)
+    .where(eq(users.id, sessionUser.id))
+    .get()
+
+  const conditions = [
+    dbUser?.householdId
+      ? or(
+          eq(subscriptions.userId, sessionUser.id),
+          eq(subscriptions.householdId, dbUser.householdId),
+        )
+      : eq(subscriptions.userId, sessionUser.id),
+  ]
 
   if (typeof requestedStatus === 'string') {
     conditions.push(eq(subscriptions.status, requestedStatus as SubscriptionStatus))

@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
-import { users } from '../../database/schema'
+import { households, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -13,17 +13,40 @@ export default defineEventHandler(async (event) => {
 
   const db = useDB()
 
-  const user = await db.select().from(users).where(eq(users.email, email)).get()
-  if (!user) {
+  const row = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      householdId: users.householdId,
+      role: users.role,
+      householdName: households.name,
+    })
+    .from(users)
+    .leftJoin(households, eq(households.id, users.householdId))
+    .where(eq(users.email, email))
+    .get()
+
+  if (!row) {
     throw createError({ statusCode: 401, statusMessage: 'Invalid email or password' })
   }
 
-  const valid = await bcrypt.compare(password, user.passwordHash)
+  const valid = await bcrypt.compare(password, row.passwordHash)
   if (!valid) {
     throw createError({ statusCode: 401, statusMessage: 'Invalid email or password' })
   }
 
-  await setUserSession(event, { user: { id: user.id, name: user.name, email: user.email } })
+  const user = {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    householdId: row.householdId ?? null,
+    householdName: row.householdName ?? null,
+    role: row.role,
+  }
 
-  return { user: { id: user.id, name: user.name, email: user.email } }
+  await setUserSession(event, { user })
+
+  return { user }
 })
