@@ -1,4 +1,4 @@
-# BudgetPulse - Phase 4 Implementation Plan
+# BudgetPulse - Phase 5 Implementation Plan
 
 Last updated: 2026-03-09
 
@@ -9,486 +9,588 @@ Last updated: 2026-03-09
 - **Phase 1**: Complete — auth, accounts, transactions, categories, pulse number dashboard
 - **Phase 2**: Complete — SimpleFIN bank sync, encryption, connection management, account mapping, sync engine, auto-categorization, cron job, settings UI, transaction indicators
 - **Phase 3**: Complete — budget categories, monthly budget view, smart suggestions, budget setup flow, trend chart, dashboard integration, pulse budget status
+- **Phase 4**: Complete — credit card debt command center, payoff simulator, strategy comparison, interest ticker, milestone tracking, dashboard debt snapshot
 
 ---
 
-## Phase 4 Goal
+## Phase 5 Goal
 
-**Credit card debt command center with payoff simulator, strategy comparison, and interest visualization.**
+**Savings buckets with allocation flow, progress tracking, milestone celebrations, and dashboard integration.**
 
-A dedicated `/debt` page that treats credit card debt seriously — showing per-card details, a payoff simulator with sliders, snowball vs avalanche strategy comparison, a visceral interest ticker, and milestone tracking.
+A dedicated `/savings` page where users create named savings goals (buckets), fund them with deposits/withdrawals, track progress with visual progress bars and ETAs, and see milestone celebrations. Bucket contributions are already deducted from the Pulse number — this phase builds the management UI and APIs around that.
 
 ---
 
 ## What Already Exists (No Work Needed)
 
-- `accounts` table with `type = 'credit_card'`, `balance` (cents), `creditLimit` (cents), `interestRate` (real, APR decimal e.g. 0.1999)
-- Accounts CRUD API (`GET/POST/PUT/DELETE /api/accounts`) — already converts interest rate to percentage and balance to dollars for client
-- Pulse API already calculates minimum debt payments: `max(2% of balance, $10)` per card
-- SimpleFIN sync already detects credit card accounts and syncs balances
-- Balance stored as negative when customer owes (absolute value = amount owed)
+- **Schema**: `savingsBuckets`, `savingsTransactions`, `allocationRules` tables fully defined in `server/database/schema.ts` (lines 124–163)
+- **Pulse integration**: `server/api/pulse.get.ts` already sums `monthlyContribution` from active buckets and subtracts from pulse (line 71)
+- **PulseNumber UI**: `app/components/PulseNumber.vue` already shows "Savings goals: -$X" in the breakdown (line ~118)
+- **Migration 0003**: Only adds `peakBalance` to accounts — savings tables are **not yet created in DB**
+
+### What's Missing
+
+- Migration to create `savings_buckets`, `savings_transactions`, `allocation_rules` tables
+- All CRUD API endpoints for buckets and transactions
+- `/savings` page
+- Bucket card, progress, and milestone components
+- Dashboard savings snapshot
+- Navigation link
 
 ---
 
-## 4.1 Debt Overview API
+## 5.1 Database Migration
 
-**File:** `server/api/debt/overview.get.ts`
+**Action:** Generate a new migration for the savings tables.
 
-Returns all credit card accounts with calculated debt metrics.
+The schema already defines `savingsBuckets`, `savingsTransactions`, and `allocationRules` — but no migration has been generated for them. The 0003 migration only covers `peakBalance`.
+
+**Steps:**
+1. Run `npx drizzle-kit generate` to produce migration 0004
+2. Verify it creates all three tables with correct columns
+3. Migration auto-applies on startup via `db.ts`
+
+**Checklist:**
+- [ ] Generate migration via `drizzle-kit generate`
+- [ ] Verify migration SQL creates `savings_buckets`, `savings_transactions`, `allocation_rules`
+- [ ] Confirm auto-migration works on app startup
+
+---
+
+## 5.2 Savings Buckets CRUD API
+
+### `GET /api/savings` — List all buckets
+
+**File:** `server/api/savings/index.get.ts`
+
+Returns all savings buckets for the authenticated user, ordered by priority.
 
 **Response shape:**
 ```typescript
-{
-  totalDebt: number                  // dollars, sum of all CC balances owed
-  totalMinPayment: number            // dollars, sum of all minimum payments
-  totalCreditLimit: number           // dollars, sum of all credit limits
-  totalUtilization: number           // percentage (0-100)
-  monthlyInterestEstimate: number    // dollars, total interest accruing this month
-  cards: Array<{
-    id: string
-    name: string
-    balance: number                  // dollars (positive = owed)
-    creditLimit: number | null       // dollars
-    utilization: number | null       // percentage (0-100), null if no limit set
-    interestRate: number             // APR percentage (e.g. 19.99)
-    minimumPayment: number           // dollars, max(2% of balance, $10)
-    monthlyInterest: number          // dollars, (balance × APR) / 12
-    dailyInterest: number            // dollars, (balance × APR) / 365
-  }>
-}
+Array<{
+  id: string
+  name: string
+  icon: string | null
+  color: string | null
+  targetAmount: number        // dollars
+  currentAmount: number       // dollars
+  monthlyContribution: number // dollars
+  targetDate: string | null   // ISO date
+  priority: number
+  status: 'active' | 'paused' | 'completed'
+  createdAt: string
+  completedAt: string | null
+  progress: number            // percentage (0-100)
+  eta: string | null          // estimated completion ISO date, null if no contribution
+}>
 ```
 
 **Implementation notes:**
-- Query accounts where `type = 'credit_card'` and `userId = session user`
-- Balance is stored negative for amounts owed — use `Math.abs()` for display
-- Cards with zero balance still appear (paid off but not deleted)
-- Minimum payment: `max(2% of balance, $10)`, consistent with pulse API formula
-- Monthly interest: `(balance × APR) / 12`
-- Daily interest: `(balance × APR) / 365`
+- Query `savingsBuckets` where `userId = session user`, ordered by `priority ASC`
+- Convert cents to dollars for `targetAmount`, `currentAmount`, `monthlyContribution`
+- Calculate `progress`: `(currentAmount / targetAmount) × 100`, capped at 100
+- Calculate `eta`: if `monthlyContribution > 0` and `currentAmount < targetAmount`, compute months remaining = `(targetAmount - currentAmount) / monthlyContribution`, add to current date
 
 **Checklist:**
-- [ ] Create `server/api/debt/overview.get.ts`
+- [ ] Create `server/api/savings/index.get.ts`
 - [ ] Auth via `requireUserSession(event)`
-- [ ] Query credit card accounts for user
-- [ ] Calculate per-card metrics (min payment, monthly/daily interest, utilization)
-- [ ] Calculate aggregate totals
-- [ ] Return shape above
+- [ ] Query + sort by priority
+- [ ] Convert cents → dollars
+- [ ] Calculate progress percentage and ETA
+- [ ] Return array
 
 ---
 
-## 4.2 Payoff Simulator API
+### `POST /api/savings` — Create a bucket
 
-**File:** `server/api/debt/simulate.post.ts`
-
-Calculates payoff timeline given a monthly payment amount and optional strategy.
+**File:** `server/api/savings/index.post.ts`
 
 **Request body:**
 ```typescript
 {
-  monthlyPayment: number             // dollars, total monthly amount to put toward debt
-  strategy: 'avalanche' | 'snowball' // default: 'avalanche'
+  name: string                  // required
+  icon?: string                 // emoji or icon name
+  color?: string                // hex color for progress bar
+  targetAmount: number          // dollars, required, > 0
+  monthlyContribution?: number  // dollars, default 0
+  targetDate?: string           // ISO date string
+  priority?: number             // default: max existing priority + 1
 }
 ```
+
+**Response:** The created bucket (same shape as GET list item).
+
+**Implementation notes:**
+- Validate `name` is non-empty string
+- Validate `targetAmount > 0`
+- Convert dollars to cents for storage
+- Auto-assign priority: query max priority for user's buckets, +1
+- Set `status = 'active'`, `currentAmount = 0`, `createdAt = now()`
+- Generate ID with `nanoid()`
+
+**Checklist:**
+- [ ] Create `server/api/savings/index.post.ts`
+- [ ] Validate required fields (name, targetAmount)
+- [ ] Convert dollars → cents
+- [ ] Auto-assign priority if not provided
+- [ ] Insert and return created bucket
+
+---
+
+### `PUT /api/savings/[id]` — Update a bucket
+
+**File:** `server/api/savings/[id].put.ts`
+
+**Request body:** Partial update — any subset of:
+```typescript
+{
+  name?: string
+  icon?: string
+  color?: string
+  targetAmount?: number          // dollars
+  monthlyContribution?: number   // dollars
+  targetDate?: string | null
+  priority?: number
+  status?: 'active' | 'paused' | 'completed'
+}
+```
+
+**Implementation notes:**
+- Verify bucket exists and belongs to session user
+- Convert dollar fields to cents
+- If `status` changes to `'completed'`, set `completedAt = now()`
+- If `currentAmount >= targetAmount` after a target change, auto-set `status = 'completed'`
+
+**Checklist:**
+- [ ] Create `server/api/savings/[id].put.ts`
+- [ ] Verify ownership
+- [ ] Partial update with dollar → cent conversion
+- [ ] Handle status transitions (set completedAt)
+- [ ] Return updated bucket
+
+---
+
+### `DELETE /api/savings/[id]` — Delete a bucket
+
+**File:** `server/api/savings/[id].delete.ts`
+
+**Implementation notes:**
+- Verify bucket exists and belongs to session user
+- Delete associated `savingsTransactions` first (foreign key)
+- Delete associated `allocationRules` (foreign key)
+- Delete the bucket
+- Return `{ success: true }`
+
+**Checklist:**
+- [ ] Create `server/api/savings/[id].delete.ts`
+- [ ] Verify ownership
+- [ ] Cascade delete transactions and rules
+- [ ] Delete bucket
+- [ ] Return success
+
+---
+
+## 5.3 Savings Transactions API
+
+### `GET /api/savings/[id]/transactions` — List transactions for a bucket
+
+**File:** `server/api/savings/[id]/transactions.get.ts`
+
+**Response shape:**
+```typescript
+Array<{
+  id: string
+  amount: number       // dollars, positive = deposit, negative = withdrawal
+  note: string | null
+  date: string         // ISO date
+  createdAt: string
+}>
+```
+
+**Implementation notes:**
+- Verify bucket belongs to session user
+- Query `savingsTransactions` where `bucketId = id`, ordered by `date DESC`
+- Convert cents to dollars
+
+**Checklist:**
+- [ ] Create `server/api/savings/[id]/transactions.get.ts`
+- [ ] Verify bucket ownership
+- [ ] Query + sort by date desc
+- [ ] Convert cents → dollars
+
+---
+
+### `POST /api/savings/[id]/transactions` — Add deposit or withdrawal
+
+**File:** `server/api/savings/[id]/transactions.post.ts`
+
+**Request body:**
+```typescript
+{
+  amount: number        // dollars, positive = deposit, negative = withdrawal
+  note?: string
+  date?: string         // ISO date, defaults to today
+}
+```
+
+**Implementation notes:**
+- Verify bucket belongs to session user
+- Validate `amount !== 0`
+- For withdrawals: validate `|amount| <= currentAmount` (can't withdraw more than funded)
+- Convert amount to cents
+- Insert into `savingsTransactions`
+- Update `savingsBuckets.currentAmount` by adding the amount (cents)
+- If `currentAmount >= targetAmount` after deposit, auto-set `status = 'completed'` and `completedAt = now()`
+- If withdrawing from a completed bucket, set `status = 'active'` and clear `completedAt`
+- Return the created transaction + updated bucket summary
 
 **Response shape:**
 ```typescript
 {
-  strategy: string
-  monthlyPayment: number             // dollars (echo back)
-  totalMonths: number                // months to debt-free
-  payoffDate: string                 // ISO date "2027-06"
-  totalInterestPaid: number          // dollars over entire payoff period
-  totalPaid: number                  // dollars (principal + interest)
-  timeline: Array<{
-    month: string                    // "2026-04"
-    totalBalance: number             // dollars, remaining total debt at end of month
-    payments: Array<{
-      cardId: string
-      cardName: string
-      payment: number                // dollars paid to this card this month
-      interestCharged: number        // dollars of interest this month
-      principalPaid: number          // dollars that went to principal
-      remainingBalance: number       // dollars left on this card
-    }>
+  transaction: { id, amount, note, date, createdAt }
+  bucket: { id, currentAmount, targetAmount, progress, status }
+}
+```
+
+**Checklist:**
+- [ ] Create `server/api/savings/[id]/transactions.post.ts`
+- [ ] Verify bucket ownership
+- [ ] Validate amount (non-zero, withdrawal within bounds)
+- [ ] Insert transaction
+- [ ] Update bucket currentAmount atomically
+- [ ] Handle status transitions (complete on reach, reactivate on withdraw)
+- [ ] Return transaction + updated bucket state
+
+---
+
+## 5.4 Savings Summary API
+
+**File:** `server/api/savings/summary.get.ts`
+
+Returns aggregate savings stats for the dashboard snapshot.
+
+**Response shape:**
+```typescript
+{
+  totalSaved: number              // dollars, sum of currentAmount across all buckets
+  totalTarget: number             // dollars, sum of targetAmount across active buckets
+  activeBuckets: number           // count of active buckets
+  completedBuckets: number        // count of completed buckets
+  monthlyContributions: number    // dollars, sum of monthlyContribution across active buckets
+  topBuckets: Array<{             // top 3 active buckets by priority
+    id: string
+    name: string
+    icon: string | null
+    progress: number              // percentage (0-100)
+    currentAmount: number         // dollars
+    targetAmount: number          // dollars
   }>
 }
 ```
 
-**Simulation logic:**
-
-1. Fetch all credit card accounts with balance > 0
-2. Sort by strategy:
-   - **Avalanche**: highest APR first (mathematically optimal)
-   - **Snowball**: lowest balance first (psychologically motivating)
-3. Month-by-month simulation loop:
-   a. Charge monthly interest on each card: `balance × (APR / 12)`
-   b. Pay minimum payment on each card first
-   c. Apply remaining budget to the priority card (per strategy sort)
-   d. When a card hits $0, redirect its payment to the next card
-   e. Record month's state in timeline
-4. Cap simulation at 360 months (30 years) to prevent infinite loops
-5. If `monthlyPayment` is less than total minimum payments, return error
-
 **Checklist:**
-- [ ] Create `server/api/debt/simulate.post.ts`
+- [ ] Create `server/api/savings/summary.get.ts`
 - [ ] Auth via `requireUserSession(event)`
-- [ ] Validate `monthlyPayment >= total minimum payments`
-- [ ] Implement avalanche sort (highest APR first)
-- [ ] Implement snowball sort (lowest balance first)
-- [ ] Month-by-month simulation loop with interest accrual
-- [ ] Return timeline with per-card breakdown per month
-- [ ] Cap at 360 months with appropriate message
+- [ ] Aggregate stats across user's buckets
+- [ ] Return top 3 active buckets by priority for dashboard preview
 
 ---
 
-## 4.3 Strategy Comparison API
+## 5.5 Priority Reorder API
 
-**File:** `server/api/debt/compare.get.ts`
+**File:** `server/api/savings/reorder.put.ts`
 
-Returns side-by-side comparison of snowball vs avalanche for a given monthly payment.
+Bulk-update priorities when user drags to reorder.
 
-**Query params:**
-- `monthlyPayment` — dollars (required)
-
-**Response shape:**
+**Request body:**
 ```typescript
 {
-  monthlyPayment: number
-  avalanche: {
-    totalMonths: number
-    payoffDate: string
-    totalInterestPaid: number
-    totalPaid: number
-  }
-  snowball: {
-    totalMonths: number
-    payoffDate: string
-    totalInterestPaid: number
-    totalPaid: number
-  }
-  interestSaved: number              // dollars saved by using avalanche over snowball
-  timeDifference: number             // months difference
-  recommendation: 'avalanche' | 'snowball'  // always avalanche unless identical
+  order: Array<{ id: string; priority: number }>
 }
 ```
 
 **Implementation notes:**
-- Internally calls the same simulation logic as 4.2 for both strategies
-- Extract the simulation logic into a shared utility (`server/utils/debt-simulator.ts`)
+- Verify all bucket IDs belong to session user
+- Update each bucket's priority in a transaction
+- Return `{ success: true }`
 
 **Checklist:**
-- [ ] Create `server/utils/debt-simulator.ts` with shared simulation function
-- [ ] Create `server/api/debt/compare.get.ts`
-- [ ] Run simulation for both strategies
-- [ ] Calculate deltas and recommendation
-- [ ] Return comparison shape
+- [ ] Create `server/api/savings/reorder.put.ts`
+- [ ] Validate all IDs belong to user
+- [ ] Batch update priorities
+- [ ] Return success
 
 ---
 
-## 4.4 Debt Page
+## 5.6 Savings Page
 
-**File:** `app/pages/debt.vue`
+**File:** `app/pages/savings.vue`
 
-The credit card debt command center. This is the primary deliverable of Phase 4.
+The savings buckets dashboard. Primary deliverable of Phase 5.
 
 **Layout (top to bottom):**
 
-1. **Debt Summary Header** — total debt, total minimum payment, total monthly interest
-   - "You owe $4,230 across 2 cards"
-   - "Minimum payments: $85/mo • Interest accruing: $67/mo"
-   - Total credit utilization bar if limits are set
+1. **Savings Summary Header** — aggregate stats
+   - "You've saved $1,240 across 4 goals"
+   - "Monthly contributions: $200/mo"
+   - Overall progress bar (total saved / total target)
 
-2. **Per-Card Breakdown** — card grid/list showing each credit card
-   - Card name, balance, APR, credit limit
-   - Utilization bar (balance / limit)
-   - Monthly interest accruing on this card
-   - Minimum payment for this card
-   - Click to expand for more details or edit card settings
+2. **Active Buckets Grid** — card grid of all active buckets, sorted by priority
+   - Each card is a `SavingsBucketCard` component
+   - Drag-to-reorder for priority management (use Nuxt UI's sortable or native drag)
+   - "New Bucket" card as the last item (dashed border, + icon)
 
-3. **Interest Ticker** — a real-time counter showing interest accumulating
-   - Calculates per-second interest rate from daily interest
-   - Subtle animation, always ticking up
-   - "Interest accruing right now: $0.18/hour • $4.38/day • $67.12/month"
-   - Makes the cost of debt visceral and motivating
+3. **Completed Buckets Section** — collapsible section showing completed goals
+   - "Goals you've crushed" header
+   - Same card style but with completed/celebration styling
+   - Shows `completedAt` date
 
-4. **Payoff Simulator** — the interactive heart of the page
-   - Slider (or number input) for monthly payment amount
-     - Min: total minimum payments, Max: 3× total minimum payments (or total debt if small)
-     - Default: current minimum payments
-   - Strategy toggle: Avalanche vs Snowball (default avalanche)
-   - Results display:
-     - "Debt-free by: July 2027 (16 months)"
-     - "Total interest paid: $804"
-     - "Total paid: $5,034"
-   - Side-by-side comparison view:
-     - "Avalanche saves you $47 in interest and 1 month vs Snowball"
-   - Payment order visualization: which cards get paid first under chosen strategy
+4. **Empty State** — if no buckets exist
+   - Friendly illustration or icon
+   - "Start saving for something you love"
+   - "Create your first savings goal to start tracking progress"
+   - "Create Bucket" CTA button
 
-5. **Payoff Timeline Chart** — line chart using `vue-chartjs`
-   - X-axis: months, Y-axis: total remaining debt
-   - Two lines if comparing: avalanche (solid) vs snowball (dashed)
-   - Hover to see per-month breakdown
-
-6. **Milestone Tracker** — debt payoff milestones
-   - "10% paid off ✓" / "25% paid off — 3 months away"
-   - Based on starting balance vs current balance
-   - Celebratory styling for achieved milestones
-
-7. **Empty State** — if no credit card accounts exist
-   - "No credit cards tracked yet"
-   - "Add a credit card account to start tracking debt"
-   - Button to add account (links to account creation)
+**Interactions:**
+- Click bucket card → opens detail slideover/modal with transaction history, edit, deposit/withdraw
+- Click "New Bucket" → opens create form (slideover or modal)
+- Drag to reorder → calls reorder API
+- Status toggle (pause/resume) via card menu
 
 **Checklist:**
-- [ ] Create `app/pages/debt.vue`
-- [ ] Fetch from `/api/debt/overview` on mount
-- [ ] Debt summary header with totals
-- [ ] Per-card breakdown grid with utilization bars
-- [ ] Interest ticker with per-second animation (requestAnimationFrame or setInterval)
-- [ ] Payoff simulator with slider/input and strategy toggle
-- [ ] Fetch from `/api/debt/simulate` on slider change (debounced, ~300ms)
-- [ ] Strategy comparison section using `/api/debt/compare`
-- [ ] Payoff timeline chart using `vue-chartjs` line chart
-- [ ] Milestone tracker section
-- [ ] Empty state for no credit cards
-- [ ] Add route to app navigation/layout
+- [ ] Create `app/pages/savings.vue`
+- [ ] Fetch from `/api/savings` on mount
+- [ ] Savings summary header with aggregate stats
+- [ ] Active buckets grid with `SavingsBucketCard` components
+- [ ] Drag-to-reorder priority management
+- [ ] "New Bucket" card/button
+- [ ] Create bucket form (USlideOver or UModal)
+- [ ] Bucket detail view (slideover) with edit + transactions
+- [ ] Deposit/withdraw form within detail view
+- [ ] Completed buckets collapsible section
+- [ ] Empty state for no buckets
+- [ ] Delete bucket with confirmation
 
 ---
 
-## 4.5 Interest Ticker Component
+## 5.7 Savings Bucket Card Component
 
-**File:** `app/components/DebtInterestTicker.vue`
+**File:** `app/components/SavingsBucketCard.vue`
 
-A standalone component for the real-time interest counter — extracted for reuse on dashboard.
-
-**Props:**
-- `dailyInterest: number` — total daily interest in dollars across all cards
-
-**Behavior:**
-- Calculates per-second rate: `dailyInterest / 86400`
-- Uses `requestAnimationFrame` for smooth counter animation
-- Displays running total since page load + rate breakdowns
-- Format: shows cents accumulating in real-time
-- Pauses when tab is not visible (use `document.hidden`)
-
-**Display:**
-```
-Interest accumulating: $0.0023
-$0.18/hour • $4.38/day • $67.12/month
-```
-
-**Checklist:**
-- [ ] Create `app/components/DebtInterestTicker.vue`
-- [ ] Accept `dailyInterest` prop
-- [ ] requestAnimationFrame loop for smooth counter
-- [ ] Pause on tab hidden, resume on visible
-- [ ] Format with appropriate decimal places (4+ for real-time counter)
-- [ ] Clean up animation frame on unmount
-
----
-
-## 4.6 Debt Milestone Component
-
-**File:** `app/components/DebtMilestones.vue`
-
-Tracks and celebrates debt payoff progress.
+A card showing a single bucket's progress — the visual heart of the savings experience.
 
 **Props:**
-- `totalDebt: number` — current total debt in dollars
-- `highestEverDebt: number` — peak debt amount (for progress calculation)
-
-**Implementation notes:**
-- Since we don't track historical peak debt in the DB, we need a way to establish a baseline. Options:
-  - **Option A (simpler):** Add `peakBalance` column to accounts table (set on first sync or manual entry, updated if balance increases)
-  - **Option B (chosen):** Store peak debt as a user-level setting in a new `debtGoals` table
-
-**For MVP, use Option A:** Add `peakBalance` integer column to accounts table.
-
-**Schema change:**
 ```typescript
-// Add to accounts table
-peakBalance: integer('peak_balance')  // cents, highest recorded balance
+{
+  bucket: {
+    id: string
+    name: string
+    icon: string | null
+    color: string | null
+    targetAmount: number
+    currentAmount: number
+    monthlyContribution: number
+    targetDate: string | null
+    priority: number
+    status: 'active' | 'paused' | 'completed'
+    progress: number
+    eta: string | null
+  }
+}
 ```
 
-**Milestone thresholds:** 10%, 25%, 50%, 75%, 90%, 100%
-
 **Display:**
-- Progress bar from peak to $0
-- Completed milestones with checkmarks
-- Next milestone with estimate: "25% paid off — ~2 months at current pace"
-- Celebration animation/styling when a milestone is newly achieved
+```
+┌────────────────────────────┐
+│  🎮  PS6                   │
+│  ████████░░░░░░░  60%      │
+│  $420 / $700               │
+│  $50/mo • ETA July 2026    │
+│  ● On track                │
+└────────────────────────────┘
+```
+
+**Visual details:**
+- Icon + name as header
+- Progress bar with bucket's custom color (or warm default)
+- Current / target amounts
+- Monthly contribution + ETA (if applicable)
+- Pace indicator:
+  - **On track** (green dot): ETA is before `targetDate` or within range
+  - **Behind** (yellow dot): ETA is after `targetDate`
+  - **Stalled** (red dot): `monthlyContribution = 0` or `status = 'paused'`
+- Completed state: full progress bar, checkmark, celebration styling
+- Hover effect with warm shadow lift (per design system)
 
 **Checklist:**
-- [ ] Add `peakBalance` column to accounts schema
-- [ ] Generate and apply migration
-- [ ] Update account sync to set `peakBalance` if current balance exceeds it
-- [ ] Update account creation to set `peakBalance` from initial balance
-- [ ] Create `app/components/DebtMilestones.vue`
-- [ ] Calculate progress: `(peakBalance - currentBalance) / peakBalance × 100`
-- [ ] Render milestone steps with achieved/pending states
-- [ ] Estimate time to next milestone based on recent payment velocity
+- [ ] Create `app/components/SavingsBucketCard.vue`
+- [ ] Accept bucket prop
+- [ ] Progress bar with custom color
+- [ ] Amount display (current / target)
+- [ ] Monthly contribution + ETA
+- [ ] Pace indicator (on track / behind / stalled)
+- [ ] Completed state styling
+- [ ] Click emits event for detail view
+- [ ] Warm hover effect per design system
 
 ---
 
-## 4.7 Navigation and Dashboard Integration
+## 5.8 Savings Milestone Celebrations
 
-**Updates to existing files.**
+Milestones are calculated client-side based on bucket progress.
+
+**Milestone thresholds:** 25%, 50%, 75%, 100%
+
+**Implementation:** Within the bucket detail view (slideover), show a milestone tracker similar to `DebtMilestones.vue`:
+- Progress steps with checkmarks for achieved milestones
+- Next milestone highlighted: "Halfway there! Just $140 to go."
+- 100% milestone triggers a celebration: confetti-style animation or special card styling
+- Completion message: "You saved $700 for your PS6! What's next?"
+
+**Note:** No separate component needed — build inline in the bucket detail section of the savings page. If it grows complex, extract later.
+
+**Checklist:**
+- [ ] Milestone display in bucket detail view
+- [ ] 25/50/75/100% thresholds with achieved/pending states
+- [ ] Celebration styling for completed buckets
+- [ ] "What's next?" prompt on 100% completion
+
+---
+
+## 5.9 Navigation and Dashboard Integration
 
 ### Navigation
-- Add "Debt" link to main app navigation (between Budget and Transactions, or after Budget)
-- Only show if user has at least one credit card account (optional — could always show)
 
-### Dashboard (`app/pages/index.vue`)
-- Add a "Debt Snapshot" card below budget snapshot
-- Shows: total debt, monthly interest, progress bar toward debt-free
-- "View debt command center →" link
-- Only renders if user has credit card debt > 0
+**File:** `app/layouts/default.vue`
 
-### Pulse Number (`app/components/PulseNumber.vue`)
-- Already shows `minDebtPayments` in breakdown
-- Add a note under debt payments line: "across N cards" with link to debt page
-
-**Checklist:**
-- [ ] Add "Debt" to app layout navigation
-- [ ] Add debt snapshot section to dashboard (conditional on CC accounts existing)
-- [ ] Update PulseNumber breakdown to link debt payments to debt page
-
----
-
-## 4.8 Debt Utilities
-
-**File:** `server/utils/debt-simulator.ts`
-
-Shared simulation logic used by both `/api/debt/simulate` and `/api/debt/compare`.
-
-**Exported functions:**
+Add "Savings" link to nav, positioned between Budget and Debt:
 
 ```typescript
-interface CardDebt {
-  id: string
-  name: string
-  balance: number      // dollars (positive = owed)
-  apr: number          // decimal (e.g. 0.1999)
-  minimumPayment: number  // dollars
-}
-
-interface SimulationResult {
-  totalMonths: number
-  payoffDate: string
-  totalInterestPaid: number
-  totalPaid: number
-  timeline: MonthSnapshot[]
-}
-
-function simulatePayoff(
-  cards: CardDebt[],
-  monthlyPayment: number,
-  strategy: 'avalanche' | 'snowball'
-): SimulationResult
-
-function calculateMinimumPayment(balanceCents: number): number  // returns cents
-
-function calculateMonthlyInterest(balanceDollars: number, apr: number): number
+{ label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' }
 ```
 
+### Dashboard Savings Snapshot
+
+**File:** `app/pages/index.vue`
+
+Add a "Savings Snapshot" section similar to the existing "Debt Snapshot" pattern. Conditionally rendered when user has active savings buckets.
+
+**Display:**
+- "Savings Goals" header with link to `/savings`
+- Top 3 active buckets by priority, each showing name + mini progress bar + percentage
+- Total saved / total target
+- "View all goals →" link
+
+**Data source:** `/api/savings/summary`
+
+### PulseNumber Update
+
+**File:** `app/components/PulseNumber.vue`
+
+The savings contributions line already exists in the breakdown. Update it to:
+- Link to `/savings` page (like debt payments link to `/debt`)
+- Show bucket count: "across N goals"
+
 **Checklist:**
-- [ ] Create `server/utils/debt-simulator.ts`
-- [ ] Implement `simulatePayoff` with month-by-month loop
-- [ ] Implement `calculateMinimumPayment` (reuse formula from pulse API)
-- [ ] Implement `calculateMonthlyInterest`
-- [ ] Handle edge cases: zero-balance cards, missing APR (treat as 0%), single card
+- [ ] Add "Savings" nav link to `default.vue` layout
+- [ ] Add savings snapshot section to dashboard `index.vue`
+- [ ] Fetch from `/api/savings/summary` on dashboard
+- [ ] Show top 3 buckets with mini progress bars
+- [ ] Conditionally render only when active buckets exist
+- [ ] Update PulseNumber savings line to link to `/savings` with bucket count
 
 ---
 
 ## Build Order
 
-Steps are ordered to deliver value incrementally and allow testing at each stage.
+Steps ordered to deliver value incrementally and allow testing at each stage.
 
-### Step 1: Schema Change + Debt Utilities (4.6 schema, 4.8)
-Add `peakBalance` column, create shared simulation utilities. These are dependencies for everything else.
+### Step 1: Migration (5.1)
+Generate and verify migration for savings tables. This unblocks everything.
 
-**Files created/modified:**
-- `server/database/schema.ts` (add `peakBalance`)
-- `server/utils/debt-simulator.ts`
-- Migration generated and applied
+**Files modified:**
+- `server/database/migrations/` (new migration file)
+- `server/database/migrations/meta/` (updated journal + snapshot)
 
-### Step 2: Backend APIs (4.1, 4.2, 4.3)
-Create all three API routes. Test with curl or the test suite.
-
-**Files created:**
-- `server/api/debt/overview.get.ts`
-- `server/api/debt/simulate.post.ts`
-- `server/api/debt/compare.get.ts`
-
-### Step 3: Debt Page — Core View (4.4 sections 1-3)
-Build the debt page with summary header, per-card breakdown, and interest ticker.
+### Step 2: CRUD APIs (5.2, 5.3)
+Create all savings bucket and transaction API endpoints. Test with curl.
 
 **Files created:**
-- `app/pages/debt.vue`
-- `app/components/DebtInterestTicker.vue`
+- `server/api/savings/index.get.ts`
+- `server/api/savings/index.post.ts`
+- `server/api/savings/[id].put.ts`
+- `server/api/savings/[id].delete.ts`
+- `server/api/savings/[id]/transactions.get.ts`
+- `server/api/savings/[id]/transactions.post.ts`
 
-### Step 4: Payoff Simulator UI (4.4 sections 4-5)
-Add the interactive simulator with slider, strategy toggle, and timeline chart.
-
-**Updated:**
-- `app/pages/debt.vue` (add simulator section + chart)
-
-### Step 5: Milestones (4.6)
-Add milestone tracking component and wire peak balance updates.
+### Step 3: Summary + Reorder APIs (5.4, 5.5)
+Create aggregate summary endpoint and priority reorder endpoint.
 
 **Files created:**
-- `app/components/DebtMilestones.vue`
+- `server/api/savings/summary.get.ts`
+- `server/api/savings/reorder.put.ts`
 
-**Updated:**
-- `server/utils/sync-engine.ts` (update peakBalance on sync)
-- `app/pages/debt.vue` (add milestones section)
+### Step 4: Bucket Card Component (5.7)
+Build the card component first — it's used everywhere.
 
-### Step 6: Navigation + Dashboard Integration (4.7)
-Wire debt page into nav, add dashboard snapshot, update pulse breakdown.
+**Files created:**
+- `app/components/SavingsBucketCard.vue`
 
-**Updated:**
-- App layout/navigation
-- `app/pages/index.vue` (debt snapshot)
-- `app/components/PulseNumber.vue` (link to debt page)
+### Step 5: Savings Page (5.6, 5.8)
+Build the full savings page with grid, detail view, forms, and milestones.
+
+**Files created:**
+- `app/pages/savings.vue`
+
+### Step 6: Navigation + Dashboard (5.9)
+Wire savings into nav, add dashboard snapshot, update pulse breakdown link.
+
+**Files modified:**
+- `app/layouts/default.vue`
+- `app/pages/index.vue`
+- `app/components/PulseNumber.vue`
 
 ### Step 7: Testing + Polish
-- [ ] Verify debt overview with mixed synced + manual credit card accounts
-- [ ] Verify payoff simulation with single card (simple case)
-- [ ] Verify payoff simulation with multiple cards (avalanche vs snowball ordering)
-- [ ] Verify simulation with zero-APR card
-- [ ] Verify strategy comparison deltas are correct
-- [ ] Verify interest ticker animation and pause/resume on tab visibility
-- [ ] Verify milestones calculate correctly from peakBalance
-- [ ] Verify empty state when no credit cards exist
-- [ ] Verify simulator handles edge case: payment < minimum payments (error)
-- [ ] Verify simulator caps at 360 months
+- [ ] Create a bucket, verify it appears in list and dashboard
+- [ ] Deposit into bucket, verify currentAmount and progress update
+- [ ] Withdraw from bucket, verify bounds checking
+- [ ] Complete a bucket (currentAmount reaches targetAmount), verify auto-complete
+- [ ] Withdraw from completed bucket, verify it reactivates
+- [ ] Delete a bucket, verify cascade (transactions deleted)
+- [ ] Reorder priorities, verify order persists
+- [ ] Verify pulse deducts monthly contributions from active buckets
+- [ ] Verify savings snapshot on dashboard shows top 3 buckets
+- [ ] Verify empty state when no buckets exist
+- [ ] Verify completed section shows finished goals
+- [ ] Verify ETA calculation (months remaining + current date)
+- [ ] Verify pace indicator logic (on track vs behind vs stalled)
 - [ ] Responsive layout check (mobile + desktop)
+- [ ] Verify milestone display at 25/50/75/100% thresholds
 
 ---
 
-## Definition of Done (Phase 4)
+## Definition of Done (Phase 5)
 
-- [ ] User can view all credit card debts with per-card metrics (balance, APR, interest, utilization)
-- [ ] User can see real-time interest ticker making debt cost visceral
-- [ ] User can simulate payoff timeline with adjustable monthly payment slider
-- [ ] User can compare avalanche vs snowball strategies side-by-side
-- [ ] User can see payoff timeline as a chart
-- [ ] User can track debt payoff milestones (10%, 25%, 50%, 75%, 100%)
-- [ ] Dashboard shows debt snapshot with progress
-- [ ] Pulse breakdown links to debt page
+- [ ] User can create savings buckets with name, target amount, icon, color, and monthly contribution
+- [ ] User can deposit into and withdraw from buckets
+- [ ] User can see progress bars, percentages, and ETAs on each bucket
+- [ ] User can reorder bucket priorities via drag
+- [ ] User can pause and resume buckets
+- [ ] Buckets auto-complete when target is reached, with celebration styling
+- [ ] Milestone thresholds (25/50/75/100%) are tracked and displayed
+- [ ] Completed buckets appear in a separate "Goals you've crushed" section
+- [ ] Dashboard shows savings snapshot with top 3 active buckets
+- [ ] Pulse breakdown links savings line to `/savings` with bucket count
 - [ ] All API endpoints are auth-protected
-- [ ] Works with both synced and manually-entered credit card accounts
-- [ ] Empty state handles users with no credit cards gracefully
+- [ ] Empty state handles users with no savings goals gracefully
+- [ ] Transaction history visible per bucket in detail view
 
 ---
 
 ## Remaining MVP Roadmap
 
-### Phase 5
-- Savings buckets, allocation flow, and progress tracking
-
 ### Phase 6
-- Subscription tracker with detection and annualized cost views
+- Subscription tracker with auto-detection and annualized cost views
 
 ### Phase 7
 - Household/partner features (shared accounts, split rules, combined pulse)

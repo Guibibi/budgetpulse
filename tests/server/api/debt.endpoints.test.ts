@@ -1,0 +1,193 @@
+import type Database from 'better-sqlite3'
+import type { Mock } from 'vitest'
+import { createTestDb } from '../../helpers/test-db'
+import { accounts, users } from '../../../server/database/schema'
+
+const mocks = vi.hoisted(() => ({
+  useDB: vi.fn(),
+}))
+
+vi.mock('../../../server/utils/db', () => ({
+  useDB: mocks.useDB,
+}))
+
+const USER_ID = 'user-debt'
+const NOW = '2026-03-09T12:00:00.000Z'
+
+describe('debt endpoints', () => {
+  let sqlite: Database
+  let db: ReturnType<typeof createTestDb>['db']
+
+  beforeEach(async () => {
+    vi.resetModules()
+
+    const testDb = createTestDb()
+    sqlite = testDb.sqlite
+    db = testDb.db
+
+    mocks.useDB.mockReturnValue(db)
+    globalThis.requireUserSession = vi.fn().mockResolvedValue({ user: { id: USER_ID } })
+    globalThis.readBody = vi.fn()
+    globalThis.getQuery = vi.fn()
+
+    await db.insert(users).values({
+      id: USER_ID,
+      name: 'Debt User',
+      email: 'debt@example.com',
+      passwordHash: 'hash',
+      createdAt: NOW,
+    })
+
+    await db.insert(accounts).values([
+      {
+        id: 'cc-1',
+        userId: USER_ID,
+        name: 'Card One',
+        type: 'credit_card',
+        balance: -100000,
+        peakBalance: 120000,
+        interestRate: 0.24,
+        creditLimit: 200000,
+        visibility: 'private',
+        createdAt: NOW,
+      },
+      {
+        id: 'cc-2',
+        userId: USER_ID,
+        name: 'Card Two',
+        type: 'credit_card',
+        balance: -50000,
+        peakBalance: 60000,
+        interestRate: 0.12,
+        creditLimit: 100000,
+        visibility: 'private',
+        createdAt: NOW,
+      },
+      {
+        id: 'cc-3',
+        userId: USER_ID,
+        name: 'Refund Card',
+        type: 'credit_card',
+        balance: 25000,
+        peakBalance: 50000,
+        interestRate: 0.18,
+        creditLimit: 50000,
+        visibility: 'private',
+        createdAt: NOW,
+      },
+      {
+        id: 'checking',
+        userId: USER_ID,
+        name: 'Checking',
+        type: 'checking',
+        balance: 500000,
+        visibility: 'private',
+        createdAt: NOW,
+      },
+    ])
+  })
+
+  afterEach(() => {
+    sqlite.close()
+  })
+
+  it('returns debt overview with per-card and aggregate metrics', async () => {
+    const { default: handler } = await import('../../../server/api/debt/overview.get')
+    const result = await handler({} as never)
+
+    expect(result.totalDebt).toBe(1500)
+    expect(result.totalMinPayment).toBe(30)
+    expect(result.totalCreditLimit).toBe(3500)
+    expect(result.monthlyInterestEstimate).toBe(25)
+    expect(result.totalUtilization).toBeCloseTo(42.86, 2)
+    expect(result.highestEverDebt).toBe(2300)
+    expect(result.cards).toHaveLength(3)
+    const refundCard = result.cards.find((card: { id: string }) => card.id === 'cc-3')
+    expect(refundCard).toMatchObject({
+      balance: 0,
+      minimumPayment: 0,
+      monthlyInterest: 0,
+      dailyInterest: 0,
+    })
+  })
+
+  it('runs payoff simulation and validates minimum payment floor', async () => {
+    ;(globalThis.readBody as Mock).mockResolvedValue({
+      monthlyPayment: 80,
+      strategy: 'avalanche',
+    })
+
+    const { default: handler } = await import('../../../server/api/debt/simulate.post')
+    const result = await handler({} as never)
+
+    expect(result.strategy).toBe('avalanche')
+    expect(result.totalMonths).toBeGreaterThan(0)
+    expect(result.timeline.length).toBe(result.totalMonths)
+
+    ;(globalThis.readBody as Mock).mockResolvedValue({
+      monthlyPayment: 20,
+      strategy: 'avalanche',
+    })
+
+    await expect(handler({} as never)).rejects.toMatchObject({
+      statusCode: 400,
+    })
+  })
+
+  it('compares avalanche vs snowball for the same payment amount', async () => {
+    ;(globalThis.getQuery as Mock).mockReturnValue({
+      monthlyPayment: '80',
+    })
+
+    const { default: handler } = await import('../../../server/api/debt/compare.get')
+    const result = await handler({} as never)
+
+    expect(result.monthlyPayment).toBe(80)
+    expect(result.recommendation).toBe('avalanche')
+    expect(result.interestSaved).toBeGreaterThanOrEqual(0)
+  })
+
+  it('recommends snowball when comparison outcomes favor snowball', async () => {
+    vi.doMock('../../../server/utils/debt-simulator', async () => {
+      const actual = await vi.importActual<typeof import('../../../server/utils/debt-simulator')>(
+        '../../../server/utils/debt-simulator',
+      )
+
+      return {
+        ...actual,
+        simulatePayoff: vi.fn((_cards, _monthlyPayment, strategy) => (
+          strategy === 'avalanche'
+            ? {
+                totalMonths: 15,
+                payoffDate: '2027-06',
+                totalInterestPaid: 320,
+                totalPaid: 1820,
+                timeline: [],
+                capped: false,
+              }
+            : {
+                totalMonths: 13,
+                payoffDate: '2027-04',
+                totalInterestPaid: 280,
+                totalPaid: 1780,
+                timeline: [],
+                capped: false,
+              }
+        )),
+      }
+    })
+
+    ;(globalThis.getQuery as Mock).mockReturnValue({
+      monthlyPayment: '80',
+    })
+
+    const { default: handler } = await import('../../../server/api/debt/compare.get')
+    const result = await handler({} as never)
+
+    expect(result.interestSaved).toBe(-40)
+    expect(result.timeDifference).toBe(-2)
+    expect(result.recommendation).toBe('snowball')
+
+    vi.doUnmock('../../../server/utils/debt-simulator')
+  })
+})

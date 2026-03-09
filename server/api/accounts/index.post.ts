@@ -22,6 +22,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const balanceCents = typeof balance === 'number' ? Math.round(balance * 100) : 0
+  const peakBalanceCents = type === 'credit_card' && balanceCents < 0
+    ? Math.abs(balanceCents)
+    : 0
   const creditLimitCents =
     creditLimit != null && typeof creditLimit === 'number'
       ? Math.round(creditLimit * 100)
@@ -41,6 +44,7 @@ export default defineEventHandler(async (event) => {
       name: name.trim(),
       type,
       balance: balanceCents,
+      peakBalance: type === 'credit_card' ? peakBalanceCents : undefined,
       creditLimit: creditLimitCents ?? undefined,
       interestRate: interestRateDecimal ?? undefined,
       visibility: visibility ?? 'private',
@@ -51,6 +55,7 @@ export default defineEventHandler(async (event) => {
   return {
     ...created,
     balance: created.balance / 100,
+    peakBalance: created.peakBalance != null ? created.peakBalance / 100 : null,
     creditLimit: created.creditLimit != null ? created.creditLimit / 100 : null,
     interestRate: created.interestRate != null ? created.interestRate * 100 : null,
   }

@@ -60,6 +60,7 @@ export default defineEventHandler(async (event) => {
     const minPayment = Math.max(Math.round(balance * 0.02), 1000) // 2% or $10
     return s + minPayment
   }, 0)
+  const debtCardCount = creditCards.filter(card => Math.abs(card.balance) > 0).length
 
   // ── Active savings bucket contributions ───────────────────────────────────
   const activeBuckets = await db
@@ -139,6 +140,7 @@ export default defineEventHandler(async (event) => {
       checkingBalance: checkingBalanceCents / 100,
       upcomingBills: upcomingBillsCents / 100,
       minDebtPayments: minDebtPaymentsCents / 100,
+      debtCardCount,
       savingsContributions: savingsContributionsCents / 100,
       pendingTransactions: pendingCents / 100,
     },

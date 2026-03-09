@@ -8,6 +8,7 @@ const MIGRATIONS = [
   '0000_shallow_ares.sql',
   '0001_lame_norman_osborn.sql',
   '0002_safe_stature.sql',
+  '0003_nostalgic_micromax.sql',
 ]
 
 export function createTestDb() {

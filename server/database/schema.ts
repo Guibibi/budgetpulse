@@ -29,6 +29,7 @@ export const accounts = sqliteTable('accounts', {
   name: text('name').notNull(),
   type: text('type', { enum: ['checking', 'savings', 'credit_card'] }).notNull(),
   balance: integer('balance').notNull().default(0), // cents
+  peakBalance: integer('peak_balance'), // cents, highest recorded debt balance for credit cards
   creditLimit: integer('credit_limit'), // cents, credit cards only
   interestRate: real('interest_rate'), // APR e.g. 0.1999
   simplefinId: text('simplefin_id'),

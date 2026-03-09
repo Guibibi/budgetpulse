@@ -5,6 +5,7 @@ const props = defineProps<{
     checkingBalance: number
     upcomingBills: number
     minDebtPayments: number
+    debtCardCount: number
     savingsContributions: number
     pendingTransactions: number
   }
@@ -101,8 +102,17 @@ function formatMoney(value: number) {
               <span class="text-sm text-gray-600 dark:text-gray-400">Upcoming bills (14 days)</span>
               <span class="text-sm font-semibold text-red-500">-{{ formatMoney(breakdown.upcomingBills) }}</span>
             </div>
-            <div v-if="breakdown.minDebtPayments > 0" class="flex justify-between items-center px-4 py-3">
-              <span class="text-sm text-gray-600 dark:text-gray-400">Minimum debt payments</span>
+            <div v-if="breakdown.minDebtPayments > 0" class="flex justify-between items-center px-4 py-3 gap-3">
+              <div class="min-w-0">
+                <span class="text-sm text-gray-600 dark:text-gray-400">Minimum debt payments</span>
+                <NuxtLink
+                  v-if="breakdown.debtCardCount > 0"
+                  to="/debt"
+                  class="block text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                >
+                  across {{ breakdown.debtCardCount }} card{{ breakdown.debtCardCount === 1 ? '' : 's' }}
+                </NuxtLink>
+              </div>
               <span class="text-sm font-semibold text-red-500">-{{ formatMoney(breakdown.minDebtPayments) }}</span>
             </div>
             <div v-if="breakdown.savingsContributions > 0" class="flex justify-between items-center px-4 py-3">

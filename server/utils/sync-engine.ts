@@ -139,9 +139,17 @@ export async function syncUser(userId: string): Promise<SyncResult> {
 
       // 7a. Update account balance
       const balanceCents = Math.round(parseFloat(sfAccount.balance) * 100)
+      const debtBalanceCents = balanceCents < 0 ? Math.abs(balanceCents) : 0
+      const nextPeakBalance = budgetAccount.type === 'credit_card'
+        ? Math.max(budgetAccount.peakBalance ?? 0, debtBalanceCents)
+        : budgetAccount.peakBalance ?? null
+
       await db
         .update(accounts)
-        .set({ balance: balanceCents })
+        .set({
+          balance: balanceCents,
+          peakBalance: nextPeakBalance,
+        })
         .where(eq(accounts.id, budgetAccount.id))
 
       // 7b. Process transactions

@@ -37,6 +37,7 @@ export default defineEventHandler(async (event) => {
   return rows.map((a) => ({
     ...a,
     balance: a.balance / 100,
+    peakBalance: a.peakBalance != null ? a.peakBalance / 100 : null,
     creditLimit: a.creditLimit != null ? a.creditLimit / 100 : null,
     interestRate: a.interestRate != null ? a.interestRate * 100 : null, // return as %
   }))

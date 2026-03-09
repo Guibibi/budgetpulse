@@ -43,6 +43,7 @@ function toClientAccount(account: Account) {
   return {
     ...account,
     balance: account.balance / 100,
+    peakBalance: account.peakBalance != null ? account.peakBalance / 100 : null,
     creditLimit: account.creditLimit != null ? account.creditLimit / 100 : null,
     interestRate: account.interestRate != null ? account.interestRate * 100 : null,
   }
@@ -214,6 +215,9 @@ export default defineEventHandler(async (event) => {
     const safeBalance = Number.isFinite(newAccountSeed.balance) ? newAccountSeed.balance : 0
     const balanceCents = Math.round(safeBalance * 100)
     const accountType = newAccountSeed.type ?? inferAccountType(newAccountSeed)
+    const peakBalanceCents = accountType === 'credit_card' && balanceCents < 0
+      ? Math.abs(balanceCents)
+      : 0
 
     const [created] = await db
       .insert(accounts)
@@ -223,6 +227,7 @@ export default defineEventHandler(async (event) => {
         name: (typeof newAccountName === 'string' && newAccountName.trim()) ? newAccountName.trim() : newAccountSeed.name,
         type: accountType,
         balance: balanceCents,
+        peakBalance: accountType === 'credit_card' ? peakBalanceCents : undefined,
         simplefinId: simplefinAccountId,
         visibility: 'private',
         createdAt: new Date().toISOString(),

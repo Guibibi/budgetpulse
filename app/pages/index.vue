@@ -7,6 +7,7 @@ interface PulseData {
     checkingBalance: number
     upcomingBills: number
     minDebtPayments: number
+    debtCardCount: number
     savingsContributions: number
     pendingTransactions: number
   }
@@ -40,11 +41,19 @@ interface BudgetSummaryResponse {
   categories: BudgetCategorySummary[]
 }
 
+interface DebtOverviewSummary {
+  totalDebt: number
+  monthlyInterestEstimate: number
+  highestEverDebt: number
+  cards: Array<{ id: string }>
+}
+
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
 const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
 const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
   params: { month: new Date().toISOString().slice(0, 7) },
 })
+const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary>('/api/debt/overview')
 
 const showAddModal = ref(false)
 const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
@@ -77,6 +86,15 @@ const categoriesNearLimit = computed(() =>
     .sort((a, b) => b.percentUsed - a.percentUsed)
     .slice(0, 3),
 )
+
+const showDebtSnapshot = computed(() => (debtSummary.value?.totalDebt ?? 0) > 0)
+const debtProgress = computed(() => {
+  if (!debtSummary.value) return 0
+  const baseline = Math.max(debtSummary.value.highestEverDebt, debtSummary.value.totalDebt)
+  if (baseline <= 0) return 0
+  const paid = baseline - debtSummary.value.totalDebt
+  return Math.max(0, Math.min(100, (paid / baseline) * 100))
+})
 </script>
 
 <template>
@@ -134,6 +152,37 @@ const categoriesNearLimit = computed(() =>
       <p v-else class="text-sm text-gray-500 dark:text-gray-400">
         No budgets configured yet.
       </p>
+    </div>
+
+    <!-- Debt snapshot -->
+    <div
+      v-if="showDebtSnapshot"
+      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+    >
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Debt Snapshot</h2>
+        <NuxtLink to="/debt" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View debt command center →
+        </NuxtLink>
+      </div>
+
+      <div v-if="debtPending" class="space-y-2">
+        <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
+      <div v-else-if="debtSummary" class="space-y-3">
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          Total debt:
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(debtSummary.totalDebt) }}</span>
+          • Monthly interest:
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(debtSummary.monthlyInterestEstimate) }}</span>
+        </p>
+        <div class="h-2 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+          <div class="h-full bg-emerald-500 transition-all duration-500" :style="{ width: `${debtProgress}%` }" />
+        </div>
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          {{ Math.round(debtProgress) }}% paid off from your tracked peak debt.
+        </p>
+      </div>
     </div>
 
     <!-- Quick action -->
