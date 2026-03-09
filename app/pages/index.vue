@@ -1,0 +1,146 @@
+<script setup lang="ts">
+definePageMeta({ layout: 'default', middleware: 'auth' })
+
+interface PulseData {
+  pulse: number
+  breakdown: {
+    checkingBalance: number
+    upcomingBills: number
+    minDebtPayments: number
+    savingsContributions: number
+    pendingTransactions: number
+  }
+}
+
+interface Transaction {
+  id: string
+  description: string
+  amount: number
+  date: string
+  accountName: string
+  categoryName: string | null
+}
+
+const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
+const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
+
+const showAddModal = ref(false)
+const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
+const { data: categoriesData } = useFetch<{ id: string; name: string }[]>('/api/categories')
+
+async function handleAddTransaction(form: {
+  description: string
+  amount: number
+  date: string
+  accountId: string
+  categoryId?: string
+}) {
+  await $fetch('/api/transactions', { method: 'POST', body: form })
+  showAddModal.value = false
+  await refreshPulse()
+  await refreshNuxtData('/api/transactions')
+}
+
+function formatMoney(value: number) {
+  return new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(value)
+}
+
+function formatDate(dateStr: string) {
+  return new Date(dateStr).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })
+}
+</script>
+
+<template>
+  <div class="max-w-4xl mx-auto space-y-8">
+    <!-- Pulse section -->
+    <div class="flex flex-col items-center pt-4 pb-2">
+      <PulseNumber
+        v-if="pulseData"
+        :pulse="pulseData.pulse"
+        :breakdown="pulseData.breakdown"
+        :loading="pulsePending"
+      />
+      <div v-else-if="pulsePending" class="flex flex-col items-center">
+        <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 animate-pulse" />
+        <p class="mt-3 text-xs text-gray-400">Loading...</p>
+      </div>
+      <div v-else class="flex flex-col items-center">
+        <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+          <p class="text-gray-400 text-sm text-center px-4">Add a checking account to see your Pulse</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick action -->
+    <div class="flex justify-center">
+      <UButton
+        size="lg"
+        icon="i-heroicons-plus"
+        @click="showAddModal = true"
+      >
+        Add Transaction
+      </UButton>
+    </div>
+
+    <!-- Recent transactions -->
+    <div>
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Recent Transactions</h2>
+        <NuxtLink to="/transactions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View all
+        </NuxtLink>
+      </div>
+
+      <div v-if="txPending" class="space-y-2">
+        <div
+          v-for="i in 5"
+          :key="i"
+          class="h-14 bg-gray-100 dark:bg-gray-800 rounded-lg animate-pulse"
+        />
+      </div>
+
+      <div
+        v-else-if="txData?.transactions?.length"
+        class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800"
+      >
+        <div
+          v-for="tx in txData.transactions"
+          :key="tx.id"
+          class="flex items-center justify-between px-4 py-3"
+        >
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ tx.description }}</p>
+            <p class="text-xs text-gray-400">
+              {{ formatDate(tx.date) }} · {{ tx.accountName }}
+              <span v-if="tx.categoryName"> · {{ tx.categoryName }}</span>
+            </p>
+          </div>
+          <span
+            class="text-sm font-semibold ml-4"
+            :class="tx.amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'"
+          >
+            {{ tx.amount >= 0 ? '+' : '' }}{{ formatMoney(tx.amount) }}
+          </span>
+        </div>
+      </div>
+
+      <div v-else class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-8 text-center">
+        <UIcon name="i-heroicons-banknotes" class="w-10 h-10 text-gray-300 dark:text-gray-700 mx-auto mb-2" />
+        <p class="text-sm text-gray-500 dark:text-gray-400">No transactions yet</p>
+        <p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Add your first transaction to get started</p>
+      </div>
+    </div>
+
+    <!-- Add Transaction Modal -->
+    <UModal v-model:open="showAddModal" title="Add Transaction">
+      <template #body>
+        <TransactionForm
+          :accounts="accountsData ?? []"
+          :categories="categoriesData ?? []"
+          @submit="handleAddTransaction"
+          @cancel="showAddModal = false"
+        />
+      </template>
+    </UModal>
+  </div>
+</template>

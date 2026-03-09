@@ -1,0 +1,447 @@
+<template>
+  <div class="max-w-6xl mx-auto p-6 space-y-6">
+    <div class="flex items-center justify-between">
+      <h1 class="text-2xl font-bold">Transactions</h1>
+      <UButton icon="i-heroicons-plus" @click="openAddModal">Add Transaction</UButton>
+    </div>
+
+    <!-- Filters -->
+    <UCard>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <UFormField label="Account">
+          <USelect
+            v-model="filters.accountId"
+            :options="accountFilterOptions"
+            placeholder="All accounts"
+          />
+        </UFormField>
+
+        <UFormField label="Category">
+          <USelect
+            v-model="filters.categoryId"
+            :options="categoryFilterOptions"
+            placeholder="All categories"
+          />
+        </UFormField>
+
+        <UFormField label="Start Date">
+          <UInput v-model="filters.startDate" type="date" />
+        </UFormField>
+
+        <UFormField label="End Date">
+          <UInput v-model="filters.endDate" type="date" />
+        </UFormField>
+
+        <UFormField label="Search" class="sm:col-span-2 lg:col-span-4">
+          <UInput v-model="filters.search" placeholder="Search description..." icon="i-heroicons-magnifying-glass" />
+        </UFormField>
+      </div>
+
+      <div class="flex justify-end mt-3 gap-2">
+        <UButton variant="outline" @click="clearFilters">Clear</UButton>
+        <UButton @click="loadTransactions(1)">Apply</UButton>
+      </div>
+    </UCard>
+
+    <!-- Transaction Table -->
+    <UCard>
+      <UTable :data="transactions" :columns="columns" :loading="loading">
+        <template #date-cell="{ row }">
+          <span class="text-sm">{{ formatDate(row.original.date) }}</span>
+        </template>
+        <template #description-cell="{ row }">
+          <div class="flex items-center gap-2">
+            <span>{{ row.original.description }}</span>
+            <UIcon v-if="row.original.simplefinId" name="i-heroicons-cloud" class="text-blue-400 w-3 h-3" title="Synced from bank" />
+            <UBadge v-if="row.original.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
+          </div>
+        </template>
+        <template #amount-cell="{ row }">
+          <span :class="row.original.amount >= 0 ? 'text-green-600 font-medium' : 'text-red-600 font-medium'">
+            {{ formatDollars(row.original.amount) }}
+          </span>
+        </template>
+        <template #categoryName-cell="{ row }">
+          <span
+            v-if="row.original.categoryName"
+            class="text-sm"
+          >{{ row.original.categoryName }}</span>
+          <UButton
+            v-else
+            size="xs"
+            variant="soft"
+            color="neutral"
+            @click="openCategoryModal(row.original)"
+          >
+            Uncategorized
+          </UButton>
+        </template>
+        <template #actions-cell="{ row }">
+          <div class="flex gap-2">
+            <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openEditModal(row.original)">
+              Edit
+            </UButton>
+            <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="confirmDelete(row.original)">
+              Delete
+            </UButton>
+          </div>
+        </template>
+      </UTable>
+
+      <!-- Pagination -->
+      <div v-if="totalPages > 1" class="flex justify-center mt-4">
+        <UPagination v-model:page="currentPage" :total="total" :items-per-page="limit" />
+      </div>
+    </UCard>
+
+    <!-- Add / Edit Transaction Modal -->
+    <UModal v-model:open="showModal" :title="editingTransaction ? 'Edit Transaction' : 'Add Transaction'">
+      <template #body>
+        <TransactionForm
+          :accounts="accounts"
+          :categories="categories"
+          :initial="editingTransaction ? transactionToForm(editingTransaction) : undefined"
+          :submit-label="editingTransaction ? 'Save Changes' : 'Add Transaction'"
+          @submit="handleTransactionSubmit"
+          @cancel="showModal = false"
+        />
+        <p v-if="submitError" class="text-red-500 text-sm mt-2">{{ submitError }}</p>
+      </template>
+    </UModal>
+
+    <!-- Assign Category Modal -->
+    <UModal v-model:open="showCategoryModal" title="Assign Category">
+      <template #body>
+        <UFormField label="Category">
+          <USelect
+            v-model="categoryAssignId"
+            :options="categorySelectOptions"
+            placeholder="Select category"
+          />
+        </UFormField>
+        <p v-if="categoryError" class="text-red-500 text-sm mt-2">{{ categoryError }}</p>
+        <div class="flex justify-end gap-2 mt-4">
+          <UButton variant="outline" @click="showCategoryModal = false">Cancel</UButton>
+          <UButton :loading="assigningCategory" @click="assignCategory">Save</UButton>
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Delete Confirmation Modal -->
+    <UModal v-model:open="showDeleteModal" title="Delete Transaction">
+      <template #body>
+        <p class="text-gray-700">
+          Are you sure you want to delete this transaction (<strong>{{ deletingTransaction?.description }}</strong>)?
+          This will reverse the balance change.
+        </p>
+        <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
+        <div class="flex justify-end gap-2 mt-4">
+          <UButton variant="outline" @click="showDeleteModal = false">Cancel</UButton>
+          <UButton color="error" :loading="deleting" @click="deleteTransaction">Delete</UButton>
+        </div>
+      </template>
+    </UModal>
+  </div>
+</template>
+
+<script setup lang="ts">
+definePageMeta({ middleware: 'auth' })
+
+const toast = useToast()
+
+interface Transaction {
+  id: string
+  accountId: string
+  accountName: string | null
+  categoryId: string | null
+  categoryName: string | null
+  amount: number
+  description: string
+  date: string
+  isRecurring: boolean
+  isPending: boolean
+  simplefinId: string | null
+}
+
+interface Account {
+  id: string
+  name: string
+}
+
+interface Category {
+  id: string
+  name: string
+}
+
+const transactions = ref<Transaction[]>([])
+const accounts = ref<Account[]>([])
+const categories = ref<Category[]>([])
+const loading = ref(false)
+const total = ref(0)
+const currentPage = ref(1)
+const limit = 50
+const totalPages = computed(() => Math.ceil(total.value / limit))
+
+const filters = ref({
+  accountId: '',
+  categoryId: '',
+  startDate: '',
+  endDate: '',
+  search: '',
+})
+
+const columns = [
+  { accessorKey: 'date', header: 'Date' },
+  { accessorKey: 'description', header: 'Description' },
+  { accessorKey: 'categoryName', header: 'Category' },
+  { accessorKey: 'accountName', header: 'Account' },
+  { accessorKey: 'amount', header: 'Amount' },
+  { id: 'actions', header: '' },
+]
+
+const accountFilterOptions = computed(() => [
+  { label: 'All accounts', value: '' },
+  ...accounts.value.map((a) => ({ label: a.name, value: a.id })),
+])
+
+const categoryFilterOptions = computed(() => [
+  { label: 'All categories', value: '' },
+  ...categories.value.map((c) => ({ label: c.name, value: c.id })),
+])
+
+const categorySelectOptions = computed(() =>
+  categories.value.map((c) => ({ label: c.name, value: c.id })),
+)
+
+// Add/Edit modal
+const showModal = ref(false)
+const editingTransaction = ref<Transaction | null>(null)
+const submitError = ref('')
+
+// Category assignment modal
+const showCategoryModal = ref(false)
+const categoryTargetTransaction = ref<Transaction | null>(null)
+const categoryAssignId = ref('')
+const assigningCategory = ref(false)
+const categoryError = ref('')
+
+// Delete modal
+const showDeleteModal = ref(false)
+const deletingTransaction = ref<Transaction | null>(null)
+const deleting = ref(false)
+const deleteError = ref('')
+
+function formatDollars(value: number): string {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+}
+
+function formatDate(dateStr: string): string {
+  const d = new Date(dateStr + 'T00:00:00')
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function transactionToForm(tx: Transaction) {
+  return {
+    description: tx.description,
+    amount: tx.amount,
+    date: tx.date,
+    accountId: tx.accountId,
+    categoryId: tx.categoryId,
+  }
+}
+
+function clearFilters() {
+  filters.value = { accountId: '', categoryId: '', startDate: '', endDate: '', search: '' }
+  loadTransactions(1)
+}
+
+async function loadTransactions(page = currentPage.value) {
+  loading.value = true
+  try {
+    const params: Record<string, string | number> = { page, limit }
+    if (filters.value.accountId) params.accountId = filters.value.accountId
+    if (filters.value.categoryId) params.categoryId = filters.value.categoryId
+    if (filters.value.startDate) params.startDate = filters.value.startDate
+    if (filters.value.endDate) params.endDate = filters.value.endDate
+    if (filters.value.search) params.search = filters.value.search
+
+    const res = await $fetch<{ transactions: Transaction[]; total: number; page: number; totalPages: number }>(
+      '/api/transactions',
+      { params },
+    )
+    transactions.value = res.transactions
+    total.value = res.total
+    currentPage.value = res.page
+  } catch {
+    transactions.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadAccounts() {
+  try {
+    accounts.value = await $fetch<Account[]>('/api/accounts')
+  } catch {
+    accounts.value = []
+  }
+}
+
+async function loadCategories() {
+  try {
+    categories.value = await $fetch<Category[]>('/api/categories')
+  } catch {
+    categories.value = []
+  }
+}
+
+function openAddModal() {
+  editingTransaction.value = null
+  submitError.value = ''
+  showModal.value = true
+}
+
+function openEditModal(tx: Transaction) {
+  editingTransaction.value = tx
+  submitError.value = ''
+  showModal.value = true
+}
+
+async function handleTransactionSubmit(data: {
+  description: string
+  amount: number
+  date: string
+  accountId: string
+  categoryId: string | null
+}) {
+  submitError.value = ''
+  try {
+    if (editingTransaction.value) {
+      await $fetch(`/api/transactions/${editingTransaction.value.id}`, {
+        method: 'PUT',
+        body: data,
+      })
+    } else {
+      await $fetch('/api/transactions', {
+        method: 'POST',
+        body: data,
+      })
+    }
+    showModal.value = false
+    await loadTransactions()
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    submitError.value = e?.data?.statusMessage ?? 'An error occurred.'
+  }
+}
+
+function openCategoryModal(tx: Transaction) {
+  categoryTargetTransaction.value = tx
+  categoryAssignId.value = tx.categoryId ?? ''
+  categoryError.value = ''
+  showCategoryModal.value = true
+}
+
+async function assignCategory() {
+  if (!categoryTargetTransaction.value || !categoryAssignId.value) return
+  assigningCategory.value = true
+  categoryError.value = ''
+  try {
+    await $fetch(`/api/transactions/${categoryTargetTransaction.value.id}`, {
+      method: 'PUT',
+      body: { categoryId: categoryAssignId.value },
+    })
+
+    // Auto-learn: if this is a synced transaction, suggest a categorization rule
+    const tx = categoryTargetTransaction.value
+    if (tx.simplefinId) {
+      try {
+        const suggestion = await $fetch<{
+          exists: boolean
+          suggestion?: { pattern: string; categoryId: string; categoryName: string }
+        }>('/api/categories/rules/suggest', {
+          method: 'POST',
+          body: { transactionId: tx.id, categoryId: categoryAssignId.value },
+        })
+
+        if (!suggestion.exists && suggestion.suggestion) {
+          const { pattern, categoryId: suggestedCategoryId, categoryName } = suggestion.suggestion
+          toast.add({
+            title: `Always categorize "${pattern}" as ${categoryName}?`,
+            actions: [
+              {
+                label: 'Yes',
+                onClick: async () => {
+                  try {
+                    const result = await $fetch<{ appliedCount?: number }>('/api/categories/rules', {
+                      method: 'POST',
+                      body: {
+                        pattern,
+                        categoryId: suggestedCategoryId,
+                        applyRetroactive: true,
+                      },
+                    })
+                    const appliedCount = result.appliedCount ?? 0
+                    toast.add({
+                      title: appliedCount > 0
+                        ? `Rule saved. Applied to ${appliedCount} uncategorized transaction(s).`
+                        : 'Rule saved',
+                      color: 'success',
+                    })
+                    await loadTransactions(currentPage.value)
+                  } catch {
+                    toast.add({ title: 'Failed to save rule', color: 'error' })
+                  }
+                },
+              },
+              {
+                label: 'No',
+              },
+            ],
+          })
+        }
+      } catch {
+        // Suggestion endpoint failure is non-critical; silently ignore
+      }
+    }
+
+    showCategoryModal.value = false
+    await loadTransactions()
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    categoryError.value = e?.data?.statusMessage ?? 'An error occurred.'
+  } finally {
+    assigningCategory.value = false
+  }
+}
+
+function confirmDelete(tx: Transaction) {
+  deletingTransaction.value = tx
+  deleteError.value = ''
+  showDeleteModal.value = true
+}
+
+async function deleteTransaction() {
+  if (!deletingTransaction.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await $fetch(`/api/transactions/${deletingTransaction.value.id}`, { method: 'DELETE' })
+    showDeleteModal.value = false
+    await loadTransactions()
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    deleteError.value = e?.data?.statusMessage ?? 'An error occurred.'
+  } finally {
+    deleting.value = false
+  }
+}
+
+watch(currentPage, (page) => loadTransactions(page))
+
+onMounted(() => {
+  loadAccounts()
+  loadCategories()
+  loadTransactions(1)
+})
+</script>

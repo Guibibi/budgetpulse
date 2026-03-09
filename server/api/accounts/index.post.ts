@@ -1,0 +1,57 @@
+import { nanoid } from 'nanoid'
+import { accounts } from '../../database/schema'
+import { useDB } from '../../utils/db'
+
+const VALID_TYPES = ['checking', 'savings', 'credit_card'] as const
+
+export default defineEventHandler(async (event) => {
+  const { user: sessionUser } = await requireUserSession(event)
+
+  const body = await readBody(event)
+  const { name, type, balance, creditLimit, interestRate, visibility } = body ?? {}
+
+  if (!name || typeof name !== 'string' || name.trim() === '') {
+    throw createError({ statusCode: 400, statusMessage: 'name is required' })
+  }
+
+  if (!VALID_TYPES.includes(type)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: `type must be one of: ${VALID_TYPES.join(', ')}`,
+    })
+  }
+
+  const balanceCents = typeof balance === 'number' ? Math.round(balance * 100) : 0
+  const creditLimitCents =
+    creditLimit != null && typeof creditLimit === 'number'
+      ? Math.round(creditLimit * 100)
+      : null
+  const interestRateDecimal =
+    interestRate != null && typeof interestRate === 'number'
+      ? interestRate / 100
+      : null
+
+  const db = useDB()
+
+  const [created] = await db
+    .insert(accounts)
+    .values({
+      id: nanoid(),
+      userId: sessionUser.id,
+      name: name.trim(),
+      type,
+      balance: balanceCents,
+      creditLimit: creditLimitCents ?? undefined,
+      interestRate: interestRateDecimal ?? undefined,
+      visibility: visibility ?? 'private',
+      createdAt: new Date().toISOString(),
+    })
+    .returning()
+
+  return {
+    ...created,
+    balance: created.balance / 100,
+    creditLimit: created.creditLimit != null ? created.creditLimit / 100 : null,
+    interestRate: created.interestRate != null ? created.interestRate * 100 : null,
+  }
+})

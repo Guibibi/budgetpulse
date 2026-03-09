@@ -1,0 +1,50 @@
+interface AuthUser {
+  id: string
+  name: string
+  email: string
+}
+
+const user = ref<AuthUser | null>(null)
+
+export function useAuth() {
+  const router = useRouter()
+
+  const isLoggedIn = computed(() => user.value !== null)
+
+  async function fetchMe() {
+    try {
+      const headers = useRequestHeaders(['cookie'])
+      const data = await $fetch<{ user: AuthUser }>('/api/auth/me', { headers })
+      user.value = data.user
+    }
+    catch {
+      user.value = null
+    }
+  }
+
+  async function login(email: string, password: string) {
+    const data = await $fetch<{ user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    })
+    user.value = data.user
+    await router.push('/')
+  }
+
+  async function register(name: string, email: string, password: string) {
+    const data = await $fetch<{ user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: { name, email, password },
+    })
+    user.value = data.user
+    await router.push('/')
+  }
+
+  async function logout() {
+    await $fetch('/api/auth/logout', { method: 'POST' })
+    user.value = null
+    await router.push('/login')
+  }
+
+  return { user, isLoggedIn, login, register, logout, fetchMe }
+}
