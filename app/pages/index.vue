@@ -65,6 +65,22 @@ interface SavingsSummaryResponse {
   }>
 }
 
+interface SubscriptionSummaryResponse {
+  totalMonthly: number
+  totalAnnual: number
+  activeCount: number
+  flaggedCount: number
+  staleCount: number
+  cancelledCount: number
+  topSubscriptions: Array<{
+    id: string
+    name: string
+    amount: number
+    frequency: 'monthly' | 'yearly' | 'weekly'
+    annualCost: number
+  }>
+}
+
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
 const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
 const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
@@ -72,6 +88,7 @@ const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryRe
 })
 const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary>('/api/debt/overview')
 const { data: savingsSummary, pending: savingsPending } = useFetch<SavingsSummaryResponse>('/api/savings/summary')
+const { data: subscriptionsSummary, pending: subscriptionsPending } = useFetch<SubscriptionSummaryResponse>('/api/subscriptions/summary')
 
 const showAddModal = ref(false)
 const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
@@ -107,6 +124,10 @@ const categoriesNearLimit = computed(() =>
 
 const showDebtSnapshot = computed(() => (debtSummary.value?.totalDebt ?? 0) > 0)
 const showSavingsSnapshot = computed(() => (savingsSummary.value?.activeBuckets ?? 0) > 0)
+const showSubscriptionsSnapshot = computed(() => (subscriptionsSummary.value?.activeCount ?? 0) > 0)
+const subscriptionsAttentionCount = computed(() =>
+  (subscriptionsSummary.value?.flaggedCount ?? 0) + (subscriptionsSummary.value?.staleCount ?? 0),
+)
 const debtProgress = computed(() => {
   if (!debtSummary.value) return 0
   const baseline = Math.max(debtSummary.value.highestEverDebt, debtSummary.value.totalDebt)
@@ -243,6 +264,46 @@ const debtProgress = computed(() => {
         <p class="text-xs text-gray-500 dark:text-gray-400">
           {{ Math.round(debtProgress) }}% paid off from your tracked peak debt.
         </p>
+      </div>
+    </div>
+
+    <!-- Subscriptions snapshot -->
+    <div
+      v-if="showSubscriptionsSnapshot"
+      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+    >
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Subscriptions</h2>
+        <NuxtLink to="/subscriptions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View all subscriptions →
+        </NuxtLink>
+      </div>
+
+      <div v-if="subscriptionsPending" class="space-y-2">
+        <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
+      <div v-else-if="subscriptionsSummary" class="space-y-3">
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          You spend
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(subscriptionsSummary.totalMonthly) }}/mo</span>
+          on subscriptions
+          <span v-if="subscriptionsAttentionCount > 0" class="ml-1 text-amber-600 dark:text-amber-300">
+            • {{ subscriptionsAttentionCount }} need attention
+          </span>
+        </p>
+
+        <div class="space-y-2">
+          <div
+            v-for="subscription in subscriptionsSummary.topSubscriptions.slice(0, 3)"
+            :key="subscription.id"
+            class="rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2 flex items-center justify-between gap-2"
+          >
+            <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ subscription.name }}</p>
+            <p class="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+              {{ formatMoney(subscription.annualCost / 12) }}/mo
+            </p>
+          </div>
+        </div>
       </div>
     </div>
 

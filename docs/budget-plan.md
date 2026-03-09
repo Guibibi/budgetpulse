@@ -1,4 +1,4 @@
-# BudgetPulse - Phase 5 Implementation Plan
+# BudgetPulse - Phase 6 Implementation Plan
 
 Last updated: 2026-03-09
 
@@ -10,494 +10,543 @@ Last updated: 2026-03-09
 - **Phase 2**: Complete — SimpleFIN bank sync, encryption, connection management, account mapping, sync engine, auto-categorization, cron job, settings UI, transaction indicators
 - **Phase 3**: Complete — budget categories, monthly budget view, smart suggestions, budget setup flow, trend chart, dashboard integration, pulse budget status
 - **Phase 4**: Complete — credit card debt command center, payoff simulator, strategy comparison, interest ticker, milestone tracking, dashboard debt snapshot
+- **Phase 5**: Complete — savings buckets, allocation flow, progress tracking, milestone celebrations, dashboard integration
 
 ---
 
-## Phase 5 Goal
+## Phase 6 Goal
 
-**Savings buckets with allocation flow, progress tracking, milestone celebrations, and dashboard integration.**
+**Subscription tracker with auto-detection, dashboard, annual cost view, and zombie charge detection.**
 
-A dedicated `/savings` page where users create named savings goals (buckets), fund them with deposits/withdrawals, track progress with visual progress bars and ETAs, and see milestone celebrations. Bucket contributions are already deducted from the Pulse number — this phase builds the management UI and APIs around that.
+A dedicated `/subscriptions` page where users can see all recurring subscriptions, their annualized costs, detect stale or zombie charges, flag subscriptions for review, and run "what if I cancelled..." scenarios. Subscriptions are auto-detected from transaction patterns when bank sync is active.
 
 ---
 
 ## What Already Exists (No Work Needed)
 
-- **Schema**: `savingsBuckets`, `savingsTransactions`, `allocationRules` tables fully defined in `server/database/schema.ts` (lines 124–163)
-- **Pulse integration**: `server/api/pulse.get.ts` already sums `monthlyContribution` from active buckets and subtracts from pulse (line 71)
-- **PulseNumber UI**: `app/components/PulseNumber.vue` already shows "Savings goals: -$X" in the breakdown (line ~118)
-- **Migration 0003**: Only adds `peakBalance` to accounts — savings tables are **not yet created in DB**
+- **Schema**: `subscriptions` table fully defined in `server/database/schema.ts` (lines 106–122) with all needed columns: `name`, `amount`, `frequency`, `annualCost`, `status`, `autoDetected`, `nextBilling`, `lastSeen`, `notes`, `accountId`, `categoryId`, `householdId`
+- **Migration**: The `subscriptions` table was created in migration 0000 (initial schema) — **no new migration needed**
+- **Type exports**: `Subscription` type exported from schema
+- **Navigation**: Will need a new nav link added to `default.vue`
 
 ### What's Missing
 
-- Migration to create `savings_buckets`, `savings_transactions`, `allocation_rules` tables
-- All CRUD API endpoints for buckets and transactions
-- `/savings` page
-- Bucket card, progress, and milestone components
-- Dashboard savings snapshot
-- Navigation link
+- All CRUD API endpoints for subscriptions
+- Auto-detection logic (scan transactions for recurring patterns)
+- `/subscriptions` page with dashboard, cards, and "what if" calculator
+- Subscription card component
+- Dashboard subscription snapshot on `index.vue`
+- Navigation link in `default.vue`
+- Server utility file `server/utils/subscriptions.ts` for shared helpers
 
 ---
 
-## 5.1 Database Migration
+## 6.1 Server Utilities
 
-**Action:** Generate a new migration for the savings tables.
+**File:** `server/utils/subscriptions.ts`
 
-The schema already defines `savingsBuckets`, `savingsTransactions`, and `allocationRules` — but no migration has been generated for them. The 0003 migration only covers `peakBalance`.
+Shared helpers for subscription endpoints, following the pattern from `server/utils/savings.ts`.
 
-**Steps:**
-1. Run `npx drizzle-kit generate` to produce migration 0004
-2. Verify it creates all three tables with correct columns
-3. Migration auto-applies on startup via `db.ts`
-
-**Checklist:**
-- [ ] Generate migration via `drizzle-kit generate`
-- [ ] Verify migration SQL creates `savings_buckets`, `savings_transactions`, `allocation_rules`
-- [ ] Confirm auto-migration works on app startup
-
----
-
-## 5.2 Savings Buckets CRUD API
-
-### `GET /api/savings` — List all buckets
-
-**File:** `server/api/savings/index.get.ts`
-
-Returns all savings buckets for the authenticated user, ordered by priority.
-
-**Response shape:**
+**Exports:**
 ```typescript
-Array<{
-  id: string
-  name: string
-  icon: string | null
-  color: string | null
-  targetAmount: number        // dollars
-  currentAmount: number       // dollars
-  monthlyContribution: number // dollars
-  targetDate: string | null   // ISO date
-  priority: number
-  status: 'active' | 'paused' | 'completed'
-  createdAt: string
-  completedAt: string | null
-  progress: number            // percentage (0-100)
-  eta: string | null          // estimated completion ISO date, null if no contribution
-}>
+// Serializes DB row → API response (cents → dollars)
+function serializeSubscription(sub: Subscription): SubscriptionResponse
+
+// Calculates annualized cost from amount + frequency
+function calculateAnnualCost(amountCents: number, frequency: 'monthly' | 'yearly' | 'weekly'): number
+
+// Determines if a subscription is "stale" (no charge in 2+ billing cycles)
+function isStale(lastSeen: string | null, frequency: string): boolean
 ```
 
-**Implementation notes:**
-- Query `savingsBuckets` where `userId = session user`, ordered by `priority ASC`
-- Convert cents to dollars for `targetAmount`, `currentAmount`, `monthlyContribution`
-- Calculate `progress`: `(currentAmount / targetAmount) × 100`, capped at 100
-- Calculate `eta`: if `monthlyContribution > 0` and `currentAmount < targetAmount`, compute months remaining = `(targetAmount - currentAmount) / monthlyContribution`, add to current date
+**Response type:**
+```typescript
+interface SubscriptionResponse {
+  id: string
+  name: string
+  amount: number              // dollars per billing cycle
+  frequency: 'monthly' | 'yearly' | 'weekly'
+  annualCost: number          // dollars, normalized to yearly
+  categoryId: string | null
+  categoryName: string | null // joined from categories table
+  accountId: string | null
+  accountName: string | null  // joined from accounts table
+  nextBilling: string | null  // ISO date
+  lastSeen: string | null     // ISO date
+  status: 'active' | 'cancelled' | 'flagged' | 'stale'
+  autoDetected: boolean
+  notes: string | null
+  createdAt: string
+}
+```
 
 **Checklist:**
-- [ ] Create `server/api/savings/index.get.ts`
-- [ ] Auth via `requireUserSession(event)`
-- [ ] Query + sort by priority
-- [ ] Convert cents → dollars
-- [ ] Calculate progress percentage and ETA
-- [ ] Return array
+- [ ] Create `server/utils/subscriptions.ts`
+- [ ] `serializeSubscription()` — cents → dollars, include joined names
+- [ ] `calculateAnnualCost()` — monthly×12, weekly×52, yearly×1
+- [ ] `isStale()` — check if `lastSeen` is older than 2× the billing cycle from today
 
 ---
 
-### `POST /api/savings` — Create a bucket
+## 6.2 Subscriptions CRUD API
 
-**File:** `server/api/savings/index.post.ts`
+### `GET /api/subscriptions` — List all subscriptions
+
+**File:** `server/api/subscriptions/index.get.ts`
+
+Returns all subscriptions for the authenticated user, with joined account and category names.
+
+**Query params:**
+- `status` (optional): filter by status (`active`, `cancelled`, `flagged`, `stale`)
+
+**Implementation notes:**
+- Join `accounts` and `categories` to include names in response
+- Auto-update status to `stale` for any subscription where `isStale()` returns true
+- Order by: status priority (active first, then flagged, stale, cancelled), then by `annualCost` DESC
+
+**Checklist:**
+- [ ] Create `server/api/subscriptions/index.get.ts`
+- [ ] Auth via `requireUserSession(event)`
+- [ ] Left join accounts + categories for names
+- [ ] Auto-mark stale subscriptions
+- [ ] Optional status filter
+- [ ] Sort by status priority, then annual cost
+
+---
+
+### `POST /api/subscriptions` — Create a subscription
+
+**File:** `server/api/subscriptions/index.post.ts`
 
 **Request body:**
 ```typescript
 {
-  name: string                  // required
-  icon?: string                 // emoji or icon name
-  color?: string                // hex color for progress bar
-  targetAmount: number          // dollars, required, > 0
-  monthlyContribution?: number  // dollars, default 0
-  targetDate?: string           // ISO date string
-  priority?: number             // default: max existing priority + 1
+  name: string                   // required
+  amount: number                 // dollars per billing cycle, required, > 0
+  frequency: 'monthly' | 'yearly' | 'weekly'  // required
+  categoryId?: string
+  accountId?: string
+  nextBilling?: string           // ISO date
+  notes?: string
 }
 ```
 
-**Response:** The created bucket (same shape as GET list item).
-
 **Implementation notes:**
-- Validate `name` is non-empty string
-- Validate `targetAmount > 0`
-- Convert dollars to cents for storage
-- Auto-assign priority: query max priority for user's buckets, +1
-- Set `status = 'active'`, `currentAmount = 0`, `createdAt = now()`
+- Validate `name` non-empty, `amount > 0`, `frequency` is valid enum
+- Convert dollars to cents for `amount`
+- Calculate `annualCost` using `calculateAnnualCost()`
+- Set `status = 'active'`, `autoDetected = false`, `lastSeen = null`
 - Generate ID with `nanoid()`
 
 **Checklist:**
-- [ ] Create `server/api/savings/index.post.ts`
-- [ ] Validate required fields (name, targetAmount)
+- [ ] Create `server/api/subscriptions/index.post.ts`
+- [ ] Validate required fields
 - [ ] Convert dollars → cents
-- [ ] Auto-assign priority if not provided
-- [ ] Insert and return created bucket
+- [ ] Calculate annualCost
+- [ ] Insert and return serialized subscription
 
 ---
 
-### `PUT /api/savings/[id]` — Update a bucket
+### `PUT /api/subscriptions/[id]` — Update a subscription
 
-**File:** `server/api/savings/[id].put.ts`
+**File:** `server/api/subscriptions/[id].put.ts`
 
 **Request body:** Partial update — any subset of:
 ```typescript
 {
   name?: string
-  icon?: string
-  color?: string
-  targetAmount?: number          // dollars
-  monthlyContribution?: number   // dollars
-  targetDate?: string | null
-  priority?: number
-  status?: 'active' | 'paused' | 'completed'
+  amount?: number                // dollars
+  frequency?: 'monthly' | 'yearly' | 'weekly'
+  categoryId?: string | null
+  accountId?: string | null
+  nextBilling?: string | null
+  status?: 'active' | 'cancelled' | 'flagged' | 'stale'
+  notes?: string | null
 }
 ```
 
 **Implementation notes:**
-- Verify bucket exists and belongs to session user
+- Verify subscription exists and belongs to session user
+- If `amount` or `frequency` changes, recalculate `annualCost`
 - Convert dollar fields to cents
-- If `status` changes to `'completed'`, set `completedAt = now()`
-- If `currentAmount >= targetAmount` after a target change, auto-set `status = 'completed'`
+- If `status` changes to `cancelled`, keep the record for zombie detection
 
 **Checklist:**
-- [ ] Create `server/api/savings/[id].put.ts`
+- [ ] Create `server/api/subscriptions/[id].put.ts`
 - [ ] Verify ownership
 - [ ] Partial update with dollar → cent conversion
-- [ ] Handle status transitions (set completedAt)
-- [ ] Return updated bucket
+- [ ] Recalculate annualCost when amount/frequency changes
+- [ ] Return updated subscription
 
 ---
 
-### `DELETE /api/savings/[id]` — Delete a bucket
+### `DELETE /api/subscriptions/[id]` — Delete a subscription
 
-**File:** `server/api/savings/[id].delete.ts`
+**File:** `server/api/subscriptions/[id].delete.ts`
 
 **Implementation notes:**
-- Verify bucket exists and belongs to session user
-- Delete associated `savingsTransactions` first (foreign key)
-- Delete associated `allocationRules` (foreign key)
-- Delete the bucket
+- Verify subscription exists and belongs to session user
+- Hard delete (unlike cancellation which preserves for zombie detection)
 - Return `{ success: true }`
 
 **Checklist:**
-- [ ] Create `server/api/savings/[id].delete.ts`
+- [ ] Create `server/api/subscriptions/[id].delete.ts`
 - [ ] Verify ownership
-- [ ] Cascade delete transactions and rules
-- [ ] Delete bucket
+- [ ] Delete record
 - [ ] Return success
 
 ---
 
-## 5.3 Savings Transactions API
+## 6.3 Subscription Summary API
 
-### `GET /api/savings/[id]/transactions` — List transactions for a bucket
+**File:** `server/api/subscriptions/summary.get.ts`
 
-**File:** `server/api/savings/[id]/transactions.get.ts`
-
-**Response shape:**
-```typescript
-Array<{
-  id: string
-  amount: number       // dollars, positive = deposit, negative = withdrawal
-  note: string | null
-  date: string         // ISO date
-  createdAt: string
-}>
-```
-
-**Implementation notes:**
-- Verify bucket belongs to session user
-- Query `savingsTransactions` where `bucketId = id`, ordered by `date DESC`
-- Convert cents to dollars
-
-**Checklist:**
-- [ ] Create `server/api/savings/[id]/transactions.get.ts`
-- [ ] Verify bucket ownership
-- [ ] Query + sort by date desc
-- [ ] Convert cents → dollars
-
----
-
-### `POST /api/savings/[id]/transactions` — Add deposit or withdrawal
-
-**File:** `server/api/savings/[id]/transactions.post.ts`
-
-**Request body:**
-```typescript
-{
-  amount: number        // dollars, positive = deposit, negative = withdrawal
-  note?: string
-  date?: string         // ISO date, defaults to today
-}
-```
-
-**Implementation notes:**
-- Verify bucket belongs to session user
-- Validate `amount !== 0`
-- For withdrawals: validate `|amount| <= currentAmount` (can't withdraw more than funded)
-- Convert amount to cents
-- Insert into `savingsTransactions`
-- Update `savingsBuckets.currentAmount` by adding the amount (cents)
-- If `currentAmount >= targetAmount` after deposit, auto-set `status = 'completed'` and `completedAt = now()`
-- If withdrawing from a completed bucket, set `status = 'active'` and clear `completedAt`
-- Return the created transaction + updated bucket summary
+Returns aggregate subscription stats for the dashboard snapshot.
 
 **Response shape:**
 ```typescript
 {
-  transaction: { id, amount, note, date, createdAt }
-  bucket: { id, currentAmount, targetAmount, progress, status }
-}
-```
-
-**Checklist:**
-- [ ] Create `server/api/savings/[id]/transactions.post.ts`
-- [ ] Verify bucket ownership
-- [ ] Validate amount (non-zero, withdrawal within bounds)
-- [ ] Insert transaction
-- [ ] Update bucket currentAmount atomically
-- [ ] Handle status transitions (complete on reach, reactivate on withdraw)
-- [ ] Return transaction + updated bucket state
-
----
-
-## 5.4 Savings Summary API
-
-**File:** `server/api/savings/summary.get.ts`
-
-Returns aggregate savings stats for the dashboard snapshot.
-
-**Response shape:**
-```typescript
-{
-  totalSaved: number              // dollars, sum of currentAmount across all buckets
-  totalTarget: number             // dollars, sum of targetAmount across active buckets
-  activeBuckets: number           // count of active buckets
-  completedBuckets: number        // count of completed buckets
-  monthlyContributions: number    // dollars, sum of monthlyContribution across active buckets
-  topBuckets: Array<{             // top 3 active buckets by priority
+  totalMonthly: number           // dollars, sum of all active subs normalized to monthly
+  totalAnnual: number            // dollars, sum of annualCost for active subs
+  activeCount: number
+  flaggedCount: number
+  staleCount: number
+  cancelledCount: number
+  topSubscriptions: Array<{      // top 5 active by annual cost
     id: string
     name: string
-    icon: string | null
-    progress: number              // percentage (0-100)
-    currentAmount: number         // dollars
-    targetAmount: number          // dollars
+    amount: number               // dollars per cycle
+    frequency: string
+    annualCost: number           // dollars
   }>
 }
 ```
 
+**Implementation notes:**
+- `totalMonthly` = sum of `annualCost / 12` for all active subscriptions
+- Auto-mark stale before aggregating
+
 **Checklist:**
-- [ ] Create `server/api/savings/summary.get.ts`
+- [ ] Create `server/api/subscriptions/summary.get.ts`
 - [ ] Auth via `requireUserSession(event)`
-- [ ] Aggregate stats across user's buckets
-- [ ] Return top 3 active buckets by priority for dashboard preview
+- [ ] Aggregate stats across user's subscriptions
+- [ ] Return top 5 active subscriptions by annual cost
 
 ---
 
-## 5.5 Priority Reorder API
+## 6.4 Auto-Detection API
 
-**File:** `server/api/savings/reorder.put.ts`
+**File:** `server/api/subscriptions/detect.post.ts`
 
-Bulk-update priorities when user drags to reorder.
+Scans transaction history for recurring patterns and suggests potential subscriptions.
 
-**Request body:**
+**Implementation approach:**
+
+1. Query all transactions for the user from the last 6 months
+2. Group transactions by normalized merchant name (case-insensitive, trim whitespace)
+3. For each merchant group, check for recurring patterns:
+   - **Monthly**: same merchant appears 2+ times with ~30-day intervals (±5 days), similar amounts (±10%)
+   - **Weekly**: same merchant appears 4+ times with ~7-day intervals (±2 days)
+   - **Yearly**: same merchant with similar amount appearing in the same month across years
+4. Filter out merchants that already exist as subscriptions (by name match)
+5. Return suggestions, not auto-create
+
+**Response shape:**
 ```typescript
 {
-  order: Array<{ id: string; priority: number }>
+  suggestions: Array<{
+    merchantName: string         // normalized merchant description
+    amount: number               // dollars, average amount
+    frequency: 'monthly' | 'yearly' | 'weekly'
+    confidence: number           // 0-1, based on pattern consistency
+    lastSeen: string             // ISO date of most recent matching transaction
+    occurrences: number          // how many matching transactions found
+    accountId: string            // which account the charges appear on
+    accountName: string
+  }>
 }
 ```
 
 **Implementation notes:**
-- Verify all bucket IDs belong to session user
-- Update each bucket's priority in a transaction
-- Return `{ success: true }`
+- This is a read-only analysis endpoint — it doesn't create subscriptions
+- The frontend will let users confirm/dismiss each suggestion
+- Normalize merchant names: uppercase, strip trailing numbers/codes, collapse whitespace
+- Confidence scoring:
+  - 3+ occurrences at regular intervals = high (0.8+)
+  - 2 occurrences = medium (0.5-0.7)
+  - Amount consistency (within ±10%) boosts confidence
+- Only suggest for expense transactions (negative amounts)
 
 **Checklist:**
-- [ ] Create `server/api/savings/reorder.put.ts`
-- [ ] Validate all IDs belong to user
-- [ ] Batch update priorities
-- [ ] Return success
+- [ ] Create `server/api/subscriptions/detect.post.ts`
+- [ ] Query 6 months of transactions
+- [ ] Group by normalized merchant name
+- [ ] Detect monthly patterns (2+ occurrences, ~30-day intervals, ±10% amount)
+- [ ] Detect weekly patterns (4+ occurrences, ~7-day intervals)
+- [ ] Filter out already-tracked subscriptions
+- [ ] Calculate confidence scores
+- [ ] Return sorted suggestions (highest confidence first)
 
 ---
 
-## 5.6 Savings Page
+## 6.5 Subscription Confirmation from Detection
 
-**File:** `app/pages/savings.vue`
+**File:** `server/api/subscriptions/confirm.post.ts`
 
-The savings buckets dashboard. Primary deliverable of Phase 5.
+Accepts a detection suggestion and creates a subscription from it.
 
-**Layout (top to bottom):**
+**Request body:**
+```typescript
+{
+  merchantName: string           // from detection suggestion
+  amount: number                 // dollars, from suggestion (user can adjust)
+  frequency: 'monthly' | 'yearly' | 'weekly'
+  accountId: string
+  categoryId?: string
+  name?: string                  // override display name (defaults to merchantName)
+}
+```
 
-1. **Savings Summary Header** — aggregate stats
-   - "You've saved $1,240 across 4 goals"
-   - "Monthly contributions: $200/mo"
-   - Overall progress bar (total saved / total target)
-
-2. **Active Buckets Grid** — card grid of all active buckets, sorted by priority
-   - Each card is a `SavingsBucketCard` component
-   - Drag-to-reorder for priority management (use Nuxt UI's sortable or native drag)
-   - "New Bucket" card as the last item (dashed border, + icon)
-
-3. **Completed Buckets Section** — collapsible section showing completed goals
-   - "Goals you've crushed" header
-   - Same card style but with completed/celebration styling
-   - Shows `completedAt` date
-
-4. **Empty State** — if no buckets exist
-   - Friendly illustration or icon
-   - "Start saving for something you love"
-   - "Create your first savings goal to start tracking progress"
-   - "Create Bucket" CTA button
-
-**Interactions:**
-- Click bucket card → opens detail slideover/modal with transaction history, edit, deposit/withdraw
-- Click "New Bucket" → opens create form (slideover or modal)
-- Drag to reorder → calls reorder API
-- Status toggle (pause/resume) via card menu
+**Implementation notes:**
+- Creates a subscription with `autoDetected = true`
+- Sets `lastSeen` to the most recent matching transaction date
+- Calculates `nextBilling` based on `lastSeen + frequency interval`
+- Calculates `annualCost`
 
 **Checklist:**
-- [ ] Create `app/pages/savings.vue`
-- [ ] Fetch from `/api/savings` on mount
-- [ ] Savings summary header with aggregate stats
-- [ ] Active buckets grid with `SavingsBucketCard` components
-- [ ] Drag-to-reorder priority management
-- [ ] "New Bucket" card/button
-- [ ] Create bucket form (USlideOver or UModal)
-- [ ] Bucket detail view (slideover) with edit + transactions
-- [ ] Deposit/withdraw form within detail view
-- [ ] Completed buckets collapsible section
-- [ ] Empty state for no buckets
-- [ ] Delete bucket with confirmation
+- [ ] Create `server/api/subscriptions/confirm.post.ts`
+- [ ] Create subscription with `autoDetected = true`
+- [ ] Set `lastSeen` from most recent matching transaction
+- [ ] Calculate `nextBilling` estimate
+- [ ] Return created subscription
 
 ---
 
-## 5.7 Savings Bucket Card Component
+## 6.6 Zombie Detection Logic
 
-**File:** `app/components/SavingsBucketCard.vue`
+Zombie detection runs as part of the existing SimpleFIN sync flow. When bank sync pulls new transactions:
 
-A card showing a single bucket's progress — the visual heart of the savings experience.
+**File:** `server/utils/subscriptions.ts` (add function)
+
+```typescript
+// Called after each sync to check for zombie charges
+async function checkForZombieCharges(db, userId: string, newTransactions: Transaction[]): Promise<ZombieAlert[]>
+```
+
+**Logic:**
+1. Query all subscriptions with `status = 'cancelled'` for the user
+2. For each cancelled subscription, check if any new transaction matches by merchant name
+3. If a match is found → return a zombie alert
+
+**Integration point:** Add a call to this function in the sync engine (`server/api/sync/` or wherever post-sync processing happens). Store alerts or return them in the sync response.
+
+**Note:** This is a **low-priority enhancement** within Phase 6. The sync integration can be deferred if the core subscription tracker is working. Mark detected zombies by updating the subscription status back to `active` with a flag, or create a notification mechanism.
+
+**Checklist:**
+- [ ] Add `checkForZombieCharges()` to `server/utils/subscriptions.ts`
+- [ ] Match cancelled subscription names against new transaction descriptions
+- [ ] Integrate with sync flow (or defer to Phase 6 polish)
+
+---
+
+## 6.7 Subscription Card Component
+
+**File:** `app/components/SubscriptionCard.vue`
+
+A card showing a single subscription — the visual unit of the subscriptions page.
 
 **Props:**
 ```typescript
 {
-  bucket: {
-    id: string
-    name: string
-    icon: string | null
-    color: string | null
-    targetAmount: number
-    currentAmount: number
-    monthlyContribution: number
-    targetDate: string | null
-    priority: number
-    status: 'active' | 'paused' | 'completed'
-    progress: number
-    eta: string | null
-  }
+  subscription: SubscriptionResponse
 }
 ```
 
 **Display:**
 ```
-┌────────────────────────────┐
-│  🎮  PS6                   │
-│  ████████░░░░░░░  60%      │
-│  $420 / $700               │
-│  $50/mo • ETA July 2026    │
-│  ● On track                │
-└────────────────────────────┘
+┌────────────────────────────────────┐
+│  Netflix                    $15.99 │
+│  Monthly • $191.88/yr             │
+│  Charges to CIBC Visa             │
+│  Last seen: Mar 3, 2026           │
+│  ● Active                        │
+└────────────────────────────────────┘
 ```
 
 **Visual details:**
-- Icon + name as header
-- Progress bar with bucket's custom color (or warm default)
-- Current / target amounts
-- Monthly contribution + ETA (if applicable)
-- Pace indicator:
-  - **On track** (green dot): ETA is before `targetDate` or within range
-  - **Behind** (yellow dot): ETA is after `targetDate`
-  - **Stalled** (red dot): `monthlyContribution = 0` or `status = 'paused'`
-- Completed state: full progress bar, checkmark, celebration styling
+- Name as header (bold)
+- Amount per cycle + frequency label
+- Annual cost always shown (the "sticker shock" insight)
+- Account name (which card it charges)
+- Last seen date
+- Status badge:
+  - **Active** (green) — normal
+  - **Flagged** (amber) — user wants to review
+  - **Stale** (red) — hasn't charged in 2+ cycles
+  - **Cancelled** (gray) — watching for zombies
 - Hover effect with warm shadow lift (per design system)
+- Click emits event for detail/edit view
+
+**Emits:**
+- `click` — opens detail/edit view
+- `flag` — quick-toggle flagged status
+- `cancel` — mark as cancelled
 
 **Checklist:**
-- [ ] Create `app/components/SavingsBucketCard.vue`
-- [ ] Accept bucket prop
-- [ ] Progress bar with custom color
-- [ ] Amount display (current / target)
-- [ ] Monthly contribution + ETA
-- [ ] Pace indicator (on track / behind / stalled)
-- [ ] Completed state styling
-- [ ] Click emits event for detail view
+- [ ] Create `app/components/SubscriptionCard.vue`
+- [ ] Accept subscription prop
+- [ ] Display amount + frequency + annual cost
+- [ ] Show account name and last seen date
+- [ ] Status badge with appropriate colors
+- [ ] Click emits for detail view
+- [ ] Context menu or buttons for flag/cancel quick actions
 - [ ] Warm hover effect per design system
 
 ---
 
-## 5.8 Savings Milestone Celebrations
+## 6.8 Subscriptions Page
 
-Milestones are calculated client-side based on bucket progress.
+**File:** `app/pages/subscriptions.vue`
 
-**Milestone thresholds:** 25%, 50%, 75%, 100%
+The subscription tracker dashboard. Primary deliverable of Phase 6.
 
-**Implementation:** Within the bucket detail view (slideover), show a milestone tracker similar to `DebtMilestones.vue`:
-- Progress steps with checkmarks for achieved milestones
-- Next milestone highlighted: "Halfway there! Just $140 to go."
-- 100% milestone triggers a celebration: confetti-style animation or special card styling
-- Completion message: "You saved $700 for your PS6! What's next?"
+**Layout (top to bottom):**
 
-**Note:** No separate component needed — build inline in the bucket detail section of the savings page. If it grows complex, extract later.
+### 1. Summary Header
+- **Total cost callout**: "You spend **$287/mo** ($3,444/yr) on subscriptions"
+- Two stat cards side by side:
+  - Active subscriptions count
+  - Flagged/stale count (attention needed)
+
+### 2. Active Subscriptions Grid
+- Card grid of all active subscriptions, sorted by annual cost DESC
+- Each card is a `SubscriptionCard` component
+- "Add Subscription" button (top right or as last card with dashed border)
+
+### 3. "What If" Calculator
+- Checkbox next to each subscription card
+- When any boxes are checked, a sticky/floating bar appears:
+  - "Cancel 3 subscriptions → Save **$45.97/mo** ($551.64/yr)"
+  - "Confirm cancellations" button (marks selected as cancelled)
+  - "Clear selection" to dismiss
+- This is the key insight feature — makes the savings tangible
+
+### 4. Attention Needed Section
+- Collapsible section showing flagged + stale subscriptions
+- Header: "Needs your attention" with count badge
+- Stale subs: "Adobe CC hasn't charged since January — still using it?"
+- Flagged subs: subscriptions the user wants to review
+
+### 5. Cancelled Subscriptions Section
+- Collapsible section showing cancelled subscriptions
+- Header: "Cancelled" with count
+- Purpose: zombie detection — if a cancelled sub charges again, alert
+- Each card shows "Cancelled" badge, watching for charges
+
+### 6. Auto-Detection Section
+- Button: "Scan for subscriptions" — calls `/api/subscriptions/detect`
+- Shows detected suggestions as provisional cards with "Add" / "Dismiss" buttons
+- Each suggestion shows: merchant name, amount, frequency, confidence, occurrences
+- "Add" calls `/api/subscriptions/confirm` and adds to active list
+- Only shown if user has bank sync connected (has SimpleFIN connection)
+
+### 7. Empty State
+- If no subscriptions exist:
+  - "Track your recurring charges"
+  - "Add subscriptions manually or scan your transactions to auto-detect them"
+  - Two CTAs: "Add Subscription" + "Scan Transactions" (if bank sync active)
+
+**Interactions:**
+- Click subscription card → opens edit slideover/modal
+- Edit form includes: name, amount, frequency, account, category, notes, status
+- Delete with confirmation dialog
+- Flag/unflag via card context menu or detail view
+- Cancel via card context menu or detail view
 
 **Checklist:**
-- [ ] Milestone display in bucket detail view
-- [ ] 25/50/75/100% thresholds with achieved/pending states
-- [ ] Celebration styling for completed buckets
-- [ ] "What's next?" prompt on 100% completion
+- [ ] Create `app/pages/subscriptions.vue`
+- [ ] Fetch from `/api/subscriptions` on mount
+- [ ] Summary header with total monthly/annual cost
+- [ ] Active subscriptions grid with `SubscriptionCard` components
+- [ ] "What If" calculator with checkbox selection and savings preview
+- [ ] "Add Subscription" button/form (USlideOver or UModal)
+- [ ] Edit subscription form in detail view
+- [ ] Attention needed section (flagged + stale)
+- [ ] Cancelled subscriptions section
+- [ ] Auto-detection section with scan button and suggestion cards
+- [ ] Empty state
+- [ ] Delete subscription with confirmation
 
 ---
 
-## 5.9 Navigation and Dashboard Integration
+## 6.9 Navigation and Dashboard Integration
 
 ### Navigation
 
 **File:** `app/layouts/default.vue`
 
-Add "Savings" link to nav, positioned between Budget and Debt:
+Add "Subscriptions" link to nav, positioned after Debt:
 
 ```typescript
-{ label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' }
+{ label: 'Subscriptions', to: '/subscriptions', icon: 'i-heroicons-arrow-path' }
 ```
 
-### Dashboard Savings Snapshot
+### Dashboard Subscription Snapshot
 
 **File:** `app/pages/index.vue`
 
-Add a "Savings Snapshot" section similar to the existing "Debt Snapshot" pattern. Conditionally rendered when user has active savings buckets.
+Add a "Subscriptions" section similar to the existing savings/debt snapshots. Conditionally rendered when user has active subscriptions.
 
 **Display:**
-- "Savings Goals" header with link to `/savings`
-- Top 3 active buckets by priority, each showing name + mini progress bar + percentage
-- Total saved / total target
-- "View all goals →" link
+- "Subscriptions" header with link to `/subscriptions`
+- Total monthly cost: "You spend **$287/mo** on subscriptions"
+- Top 3 subscriptions by annual cost, each showing name + amount/mo
+- Attention badge if any flagged or stale subs exist
+- "View all subscriptions →" link
 
-**Data source:** `/api/savings/summary`
+**Data source:** `/api/subscriptions/summary`
 
-### PulseNumber Update
+### Pulse Number Update (Optional)
 
 **File:** `app/components/PulseNumber.vue`
 
-The savings contributions line already exists in the breakdown. Update it to:
-- Link to `/savings` page (like debt payments link to `/debt`)
-- Show bucket count: "across N goals"
+Consider adding a "Subscriptions: -$X/mo" line to the pulse breakdown. This would require updating `pulse.get.ts` to sum active subscription costs and subtract from pulse. **This is a design decision** — subscriptions may overlap with "upcoming bills" from recurring expenses. If they overlap, skip this to avoid double-counting. If subscriptions are tracked separately from recurring expenses, add the line.
+
+**Recommendation:** Defer pulse integration to avoid double-counting. Subscriptions are informational/tracking — the actual charges appear as transactions and are already reflected in account balances.
 
 **Checklist:**
-- [ ] Add "Savings" nav link to `default.vue` layout
-- [ ] Add savings snapshot section to dashboard `index.vue`
-- [ ] Fetch from `/api/savings/summary` on dashboard
-- [ ] Show top 3 buckets with mini progress bars
-- [ ] Conditionally render only when active buckets exist
-- [ ] Update PulseNumber savings line to link to `/savings` with bucket count
+- [ ] Add "Subscriptions" nav link to `default.vue` layout
+- [ ] Add subscriptions snapshot section to dashboard `index.vue`
+- [ ] Fetch from `/api/subscriptions/summary` on dashboard
+- [ ] Show total monthly cost and top 3 subscriptions
+- [ ] Attention badge for flagged/stale count
+- [ ] Conditionally render only when active subscriptions exist
+
+---
+
+## 6.10 Sync Integration for Auto-Update
+
+**Enhancement to existing sync flow.**
+
+When SimpleFIN sync pulls new transactions, update subscription `lastSeen` dates:
+
+1. After transactions are inserted/updated during sync
+2. For each new transaction, check if description matches any active subscription name
+3. If match found, update `lastSeen` to the transaction date
+4. If match found for a `cancelled` subscription → flag as zombie (change status back to `active` with a note)
+
+**File:** Add a `updateSubscriptionLastSeen()` function to `server/utils/subscriptions.ts`, called from the sync engine.
+
+**Matching strategy:**
+- Normalize both subscription name and transaction description (uppercase, strip trailing codes)
+- Use substring/fuzzy match rather than exact match (e.g., "NETFLIX" matches "NETFLIX.COM CA")
+
+**Checklist:**
+- [ ] Add `updateSubscriptionLastSeen()` to subscriptions utils
+- [ ] Call from sync engine after new transactions are processed
+- [ ] Match transaction descriptions to subscription names
+- [ ] Update `lastSeen` date on matches
+- [ ] Detect zombie charges on cancelled subscriptions
 
 ---
 
@@ -505,92 +554,99 @@ The savings contributions line already exists in the breakdown. Update it to:
 
 Steps ordered to deliver value incrementally and allow testing at each stage.
 
-### Step 1: Migration (5.1)
-Generate and verify migration for savings tables. This unblocks everything.
-
-**Files modified:**
-- `server/database/migrations/` (new migration file)
-- `server/database/migrations/meta/` (updated journal + snapshot)
-
-### Step 2: CRUD APIs (5.2, 5.3)
-Create all savings bucket and transaction API endpoints. Test with curl.
+### Step 1: Server Utilities (6.1)
+Create `server/utils/subscriptions.ts` with serialization, annual cost calculation, and stale detection helpers.
 
 **Files created:**
-- `server/api/savings/index.get.ts`
-- `server/api/savings/index.post.ts`
-- `server/api/savings/[id].put.ts`
-- `server/api/savings/[id].delete.ts`
-- `server/api/savings/[id]/transactions.get.ts`
-- `server/api/savings/[id]/transactions.post.ts`
+- `server/utils/subscriptions.ts`
 
-### Step 3: Summary + Reorder APIs (5.4, 5.5)
-Create aggregate summary endpoint and priority reorder endpoint.
+### Step 2: CRUD APIs (6.2)
+Create all subscription CRUD endpoints. Test with curl.
 
 **Files created:**
-- `server/api/savings/summary.get.ts`
-- `server/api/savings/reorder.put.ts`
+- `server/api/subscriptions/index.get.ts`
+- `server/api/subscriptions/index.post.ts`
+- `server/api/subscriptions/[id].put.ts`
+- `server/api/subscriptions/[id].delete.ts`
 
-### Step 4: Bucket Card Component (5.7)
-Build the card component first — it's used everywhere.
-
-**Files created:**
-- `app/components/SavingsBucketCard.vue`
-
-### Step 5: Savings Page (5.6, 5.8)
-Build the full savings page with grid, detail view, forms, and milestones.
+### Step 3: Summary API (6.3)
+Create aggregate summary endpoint for dashboard.
 
 **Files created:**
-- `app/pages/savings.vue`
+- `server/api/subscriptions/summary.get.ts`
 
-### Step 6: Navigation + Dashboard (5.9)
-Wire savings into nav, add dashboard snapshot, update pulse breakdown link.
+### Step 4: Auto-Detection + Confirmation APIs (6.4, 6.5)
+Create detection scan and confirmation endpoints.
+
+**Files created:**
+- `server/api/subscriptions/detect.post.ts`
+- `server/api/subscriptions/confirm.post.ts`
+
+### Step 5: Subscription Card Component (6.7)
+Build the card component first — it's used on the page and dashboard.
+
+**Files created:**
+- `app/components/SubscriptionCard.vue`
+
+### Step 6: Subscriptions Page (6.8)
+Build the full subscriptions page with grid, "what if" calculator, detection UI, and edit forms.
+
+**Files created:**
+- `app/pages/subscriptions.vue`
+
+### Step 7: Navigation + Dashboard (6.9)
+Wire subscriptions into nav, add dashboard snapshot.
 
 **Files modified:**
 - `app/layouts/default.vue`
 - `app/pages/index.vue`
-- `app/components/PulseNumber.vue`
 
-### Step 7: Testing + Polish
-- [ ] Create a bucket, verify it appears in list and dashboard
-- [ ] Deposit into bucket, verify currentAmount and progress update
-- [ ] Withdraw from bucket, verify bounds checking
-- [ ] Complete a bucket (currentAmount reaches targetAmount), verify auto-complete
-- [ ] Withdraw from completed bucket, verify it reactivates
-- [ ] Delete a bucket, verify cascade (transactions deleted)
-- [ ] Reorder priorities, verify order persists
-- [ ] Verify pulse deducts monthly contributions from active buckets
-- [ ] Verify savings snapshot on dashboard shows top 3 buckets
-- [ ] Verify empty state when no buckets exist
-- [ ] Verify completed section shows finished goals
-- [ ] Verify ETA calculation (months remaining + current date)
-- [ ] Verify pace indicator logic (on track vs behind vs stalled)
+### Step 8: Sync Integration (6.6, 6.10)
+Add lastSeen update and zombie detection to SimpleFIN sync flow.
+
+**Files modified:**
+- `server/utils/subscriptions.ts` (add sync helpers)
+- Sync engine file (add post-sync call)
+
+### Step 9: Testing + Polish
+- [ ] Create a subscription manually, verify it appears in list and dashboard
+- [ ] Edit subscription (change amount, frequency), verify annualCost recalculates
+- [ ] Delete a subscription, verify removal
+- [ ] Mark subscription as flagged, verify it moves to attention section
+- [ ] Mark subscription as cancelled, verify it moves to cancelled section
+- [ ] Run auto-detection scan, verify suggestions appear for recurring merchants
+- [ ] Confirm a detection suggestion, verify subscription is created with `autoDetected = true`
+- [ ] Verify "what if" calculator shows correct savings when subscriptions are checked
+- [ ] Verify stale detection (subscription with old `lastSeen` auto-marked stale)
+- [ ] Verify dashboard snapshot shows total monthly cost and top subscriptions
+- [ ] Verify navigation link appears and routes correctly
+- [ ] Verify empty state when no subscriptions exist
 - [ ] Responsive layout check (mobile + desktop)
-- [ ] Verify milestone display at 25/50/75/100% thresholds
+- [ ] If sync integration done: verify `lastSeen` updates after sync
+- [ ] If sync integration done: verify zombie detection on cancelled subscriptions
 
 ---
 
-## Definition of Done (Phase 5)
+## Definition of Done (Phase 6)
 
-- [ ] User can create savings buckets with name, target amount, icon, color, and monthly contribution
-- [ ] User can deposit into and withdraw from buckets
-- [ ] User can see progress bars, percentages, and ETAs on each bucket
-- [ ] User can reorder bucket priorities via drag
-- [ ] User can pause and resume buckets
-- [ ] Buckets auto-complete when target is reached, with celebration styling
-- [ ] Milestone thresholds (25/50/75/100%) are tracked and displayed
-- [ ] Completed buckets appear in a separate "Goals you've crushed" section
-- [ ] Dashboard shows savings snapshot with top 3 active buckets
-- [ ] Pulse breakdown links savings line to `/savings` with bucket count
+- [ ] User can create, edit, and delete subscriptions manually
+- [ ] Each subscription shows amount per cycle, frequency, and annualized cost
+- [ ] User can flag subscriptions for review
+- [ ] User can mark subscriptions as cancelled (preserved for zombie detection)
+- [ ] Stale subscriptions are auto-detected (no charge in 2+ billing cycles)
+- [ ] Auto-detection scan identifies recurring charges from transaction history
+- [ ] User can confirm or dismiss auto-detected subscription suggestions
+- [ ] "What if" calculator shows savings from cancelling selected subscriptions
+- [ ] Dashboard shows subscription snapshot with total monthly cost
+- [ ] Subscriptions page has attention section for flagged/stale items
+- [ ] Cancelled subscriptions section shows items being watched for zombies
 - [ ] All API endpoints are auth-protected
-- [ ] Empty state handles users with no savings goals gracefully
-- [ ] Transaction history visible per bucket in detail view
+- [ ] Empty state handles users with no subscriptions gracefully
+- [ ] Navigation link to `/subscriptions` added to sidebar
 
 ---
 
 ## Remaining MVP Roadmap
-
-### Phase 6
-- Subscription tracker with auto-detection and annualized cost views
 
 ### Phase 7
 - Household/partner features (shared accounts, split rules, combined pulse)

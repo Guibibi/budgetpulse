@@ -10,6 +10,7 @@ import { decrypt } from './crypto'
 import { SimpleFinClient } from './simplefin'
 import { consumeSimpleFinQuota, SimpleFinQuotaExceededError } from './simplefin-quota'
 import { loadRules, categorize } from './categorizer'
+import { updateSubscriptionLastSeen, type SubscriptionTransactionCandidate } from './subscriptions'
 
 export interface SyncResult {
   synced: number
@@ -28,6 +29,7 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     skipped: 0,
     categorized: 0,
   }
+  const insertedTransactions: SubscriptionTransactionCandidate[] = []
 
   // 1. Load the user's SimpleFIN connection
   const [connection] = await db
@@ -169,6 +171,12 @@ export async function syncUser(userId: string): Promise<SyncResult> {
               .set({ isPending: false })
               .where(eq(transactions.id, existing.id))
             result.updated++
+            insertedTransactions.push({
+              accountId: existing.accountId,
+              description: existing.description,
+              amount: existing.amount,
+              date: existing.date,
+            })
           }
           else {
             result.skipped++
@@ -197,10 +205,22 @@ export async function syncUser(userId: string): Promise<SyncResult> {
         })
 
         result.synced++
+        if (!sfTxn.pending) {
+          insertedTransactions.push({
+            accountId: budgetAccount.id,
+            description,
+            amount: amountCents,
+            date,
+          })
+        }
         if (categoryId) {
           result.categorized++
         }
       }
+    }
+
+    if (insertedTransactions.length > 0) {
+      await updateSubscriptionLastSeen(db, userId, insertedTransactions)
     }
 
     // 8. Update connection: mark as idle with lastSyncedAt

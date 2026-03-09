@@ -7,6 +7,7 @@ const navLinks = [
   { label: 'Budget', to: '/budget', icon: 'i-heroicons-chart-bar-square' },
   { label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' },
   { label: 'Debt', to: '/debt', icon: 'i-heroicons-credit-card' },
+  { label: 'Subscriptions', to: '/subscriptions', icon: 'i-heroicons-arrow-path' },
   { label: 'Transactions', to: '/transactions', icon: 'i-heroicons-arrows-right-left' },
   { label: 'Settings', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
 ]
