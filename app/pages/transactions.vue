@@ -68,7 +68,7 @@
           </div>
         </template>
         <template #amount-cell="{ row }">
-          <span :class="row.original.amount >= 0 ? 'text-green-600 font-medium' : 'text-red-600 font-medium'">
+          <span :class="row.original.amount >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-red-600 dark:text-red-400 font-medium'">
             {{ formatDollars(row.original.amount) }}
           </span>
         </template>
@@ -141,7 +141,7 @@
     <!-- Delete Confirmation Modal -->
     <UModal v-model:open="showDeleteModal" title="Delete Transaction">
       <template #body>
-        <p class="text-gray-700">
+        <p class="text-gray-700 dark:text-gray-300">
           Are you sure you want to delete this transaction (<strong>{{ deletingTransaction?.description }}</strong>)?
           This will reverse the balance change.
         </p>

@@ -88,10 +88,10 @@
     <!-- Delete Confirmation Modal -->
     <UModal v-model:open="showDeleteModal" title="Delete Account">
       <template #body>
-        <p class="text-gray-700">
+        <p class="text-gray-700 dark:text-gray-300">
           Are you sure you want to delete <strong>{{ deletingAccount?.name }}</strong>? This cannot be undone.
         </p>
-        <p class="mt-2 text-sm text-gray-600">
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
           This will also permanently remove transactions and recurring expenses tied to this account, and clear this account from subscriptions.
         </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
@@ -119,7 +119,7 @@
         <div v-if="!syncStatus.connected" class="space-y-4">
           <p class="text-sm text-gray-500">
             Paste your SimpleFIN Setup Token below. Get one at
-            <a href="https://beta-bridge.simplefin.org" target="_blank" class="text-blue-500 underline">beta-bridge.simplefin.org</a>.
+            <a href="https://beta-bridge.simplefin.org" target="_blank" class="text-amber-600 dark:text-amber-400 underline">beta-bridge.simplefin.org</a>.
           </p>
           <UFormField label="Setup Token">
             <UInput
@@ -155,12 +155,15 @@
 
           <div class="flex gap-2">
             <UButton :loading="syncing" :disabled="syncing" icon="i-heroicons-arrow-path" @click="syncNow">
-              Sync Now
+              Sync Transactions & Balances
             </UButton>
             <UButton color="error" variant="outline" @click="confirmDisconnect">
               Disconnect
             </UButton>
           </div>
+          <p class="text-xs text-gray-500">
+            Sync pulls latest transactions and updates balances for mapped accounts.
+          </p>
         </div>
         </template>
       </UCard>
@@ -170,14 +173,33 @@
     <section v-if="syncStatus.connected">
       <div class="flex items-center justify-between mb-4">
         <h2 class="text-xl font-semibold">Account Mapping</h2>
+        <UButton
+          size="sm"
+          variant="outline"
+          icon="i-heroicons-arrow-path"
+          :loading="loadingSimplefinAccounts"
+          :disabled="loadingSimplefinAccounts"
+          @click="loadSimplefinAccounts"
+        >
+          {{ hasLoadedSimplefinAccounts ? 'Refresh Accounts' : 'Load Accounts' }}
+        </UButton>
       </div>
       <p class="text-sm text-gray-500 mb-4">Map your SimpleFIN bank accounts to BudgetPulse accounts.</p>
-      <p class="text-xs text-gray-500 mb-4">Mapping does not auto-sync to save quota. Use "Sync Now" after finishing your mappings.</p>
+      <p class="text-xs text-gray-500 mb-4">Mapping does not auto-sync to save quota. Use "Sync Transactions & Balances" after finishing your mappings.</p>
 
       <UCard v-if="loadingSimplefinAccounts">
         <div class="flex items-center justify-center gap-2 text-sm text-gray-500 py-4">
           <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
           <span>Loading SimpleFIN accounts...</span>
+        </div>
+      </UCard>
+
+      <UCard v-else-if="!hasLoadedSimplefinAccounts">
+        <div class="text-center py-4 space-y-3">
+          <p class="text-sm text-gray-500">SimpleFIN accounts are not loaded yet.</p>
+          <UButton size="sm" variant="soft" icon="i-heroicons-arrow-path" @click="loadSimplefinAccounts">
+            Load Accounts
+          </UButton>
         </div>
       </UCard>
 
@@ -229,7 +251,7 @@
             </div>
 
             <div v-else class="flex items-center gap-2">
-              <span class="text-sm text-gray-600">
+              <span class="text-sm text-gray-600 dark:text-gray-400">
                 Mapped to: <strong>{{ accountNameById(sfAccount.mappedAccountId) }}</strong>
               </span>
               <UButton
@@ -286,7 +308,7 @@
     <!-- Disconnect Confirmation Modal -->
     <UModal v-model:open="showDisconnectModal" title="Disconnect SimpleFIN">
       <template #body>
-        <p class="text-gray-700">
+        <p class="text-gray-700 dark:text-gray-300">
           Are you sure you want to disconnect SimpleFIN? Your existing transactions will remain, but automatic sync will stop.
         </p>
         <p v-if="disconnectError" class="mt-2 text-red-500 text-sm">{{ disconnectError }}</p>
@@ -518,6 +540,7 @@ const syncStatus = ref<SyncStatus>({
 const loadingSyncStatus = ref(true)
 const simplefinAccounts = ref<SimplefinAccount[]>([])
 const loadingSimplefinAccounts = ref(false)
+const hasLoadedSimplefinAccounts = ref(false)
 const simplefinAccountsError = ref('')
 const mappingSelections = ref<Record<string, string>>({})
 const mappingInProgress = ref<Record<string, boolean>>({})
@@ -558,6 +581,7 @@ async function loadSyncStatus() {
 async function loadSimplefinAccounts() {
   if (!syncStatus.value.connected) {
     simplefinAccounts.value = []
+    hasLoadedSimplefinAccounts.value = false
     simplefinAccountsError.value = ''
     return
   }
@@ -565,10 +589,12 @@ async function loadSimplefinAccounts() {
   simplefinAccountsError.value = ''
   try {
     simplefinAccounts.value = await $fetch<SimplefinAccount[]>('/api/sync/accounts')
+    hasLoadedSimplefinAccounts.value = true
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     simplefinAccountsError.value = e?.data?.statusMessage ?? 'Failed to load SimpleFIN accounts.'
     simplefinAccounts.value = []
+    hasLoadedSimplefinAccounts.value = true
   } finally {
     loadingSimplefinAccounts.value = false
   }
@@ -585,7 +611,9 @@ async function claimToken() {
     })
     setupToken.value = ''
     await loadSyncStatus()
-    await loadSimplefinAccounts()
+    simplefinAccounts.value = []
+    hasLoadedSimplefinAccounts.value = false
+    simplefinAccountsError.value = ''
     toast.add({ title: 'Connected to SimpleFIN', color: 'success' })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
@@ -625,6 +653,8 @@ async function disconnect() {
     await $fetch('/api/sync/connection', { method: 'DELETE' })
     showDisconnectModal.value = false
     simplefinAccounts.value = []
+    hasLoadedSimplefinAccounts.value = false
+    simplefinAccountsError.value = ''
     await loadSyncStatus()
     toast.add({ title: 'Disconnected from SimpleFIN', color: 'neutral' })
   } catch (err: unknown) {
@@ -914,7 +944,6 @@ async function deleteRule(id: string) {
 
 onMounted(async () => {
   await Promise.all([loadAccounts(), loadSyncStatus(), loadCategories(), loadCategorizationRules()])
-  await loadSimplefinAccounts()
 })
 </script>
 

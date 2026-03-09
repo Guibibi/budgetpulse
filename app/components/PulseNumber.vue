@@ -107,7 +107,7 @@ function formatMoney(value: number) {
             </div>
             <div v-if="breakdown.savingsContributions > 0" class="flex justify-between items-center px-4 py-3">
               <span class="text-sm text-gray-600 dark:text-gray-400">Savings goals</span>
-              <span class="text-sm font-semibold text-blue-500">-{{ formatMoney(breakdown.savingsContributions) }}</span>
+              <span class="text-sm font-semibold text-amber-600 dark:text-amber-400">-{{ formatMoney(breakdown.savingsContributions) }}</span>
             </div>
             <div v-if="breakdown.pendingTransactions > 0" class="flex justify-between items-center px-4 py-3">
               <span class="text-sm text-gray-600 dark:text-gray-400">Pending transactions</span>
@@ -117,7 +117,7 @@ function formatMoney(value: number) {
               <span class="text-sm text-gray-600 dark:text-gray-400">
                 Budget status
               </span>
-              <span class="text-sm font-semibold text-blue-600 dark:text-blue-400">
+              <span class="text-sm font-semibold text-amber-700 dark:text-amber-400">
                 {{ Math.round(budgetStatus.percentUsed) }}% used
                 ({{ formatMoney(budgetStatus.totalSpent) }} / {{ formatMoney(budgetStatus.totalBudgeted) }})
               </span>
