@@ -69,6 +69,7 @@ export default defineEventHandler(async (event) => {
     .where(and(eq(savingsBuckets.userId, dbUser.id), eq(savingsBuckets.status, 'active')))
 
   const savingsContributionsCents = activeBuckets.reduce((s, b) => s + b.monthlyContribution, 0)
+  const savingsBucketCount = activeBuckets.length
 
   // ── Pending transactions (outgoing) ──────────────────────────────────────
   let pendingCents = 0
@@ -142,6 +143,7 @@ export default defineEventHandler(async (event) => {
       minDebtPayments: minDebtPaymentsCents / 100,
       debtCardCount,
       savingsContributions: savingsContributionsCents / 100,
+      savingsBucketCount,
       pendingTransactions: pendingCents / 100,
     },
     budgetStatus: {

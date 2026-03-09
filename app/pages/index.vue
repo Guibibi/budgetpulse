@@ -9,6 +9,7 @@ interface PulseData {
     minDebtPayments: number
     debtCardCount: number
     savingsContributions: number
+    savingsBucketCount: number
     pendingTransactions: number
   }
   budgetStatus: {
@@ -48,12 +49,29 @@ interface DebtOverviewSummary {
   cards: Array<{ id: string }>
 }
 
+interface SavingsSummaryResponse {
+  totalSaved: number
+  totalTarget: number
+  activeBuckets: number
+  completedBuckets: number
+  monthlyContributions: number
+  topBuckets: Array<{
+    id: string
+    name: string
+    icon: string | null
+    progress: number
+    currentAmount: number
+    targetAmount: number
+  }>
+}
+
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
 const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
 const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
   params: { month: new Date().toISOString().slice(0, 7) },
 })
 const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary>('/api/debt/overview')
+const { data: savingsSummary, pending: savingsPending } = useFetch<SavingsSummaryResponse>('/api/savings/summary')
 
 const showAddModal = ref(false)
 const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
@@ -88,6 +106,7 @@ const categoriesNearLimit = computed(() =>
 )
 
 const showDebtSnapshot = computed(() => (debtSummary.value?.totalDebt ?? 0) > 0)
+const showSavingsSnapshot = computed(() => (savingsSummary.value?.activeBuckets ?? 0) > 0)
 const debtProgress = computed(() => {
   if (!debtSummary.value) return 0
   const baseline = Math.max(debtSummary.value.highestEverDebt, debtSummary.value.totalDebt)
@@ -152,6 +171,48 @@ const debtProgress = computed(() => {
       <p v-else class="text-sm text-gray-500 dark:text-gray-400">
         No budgets configured yet.
       </p>
+    </div>
+
+    <!-- Savings snapshot -->
+    <div
+      v-if="showSavingsSnapshot"
+      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+    >
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Savings Goals</h2>
+        <NuxtLink to="/savings" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+          View all goals →
+        </NuxtLink>
+      </div>
+
+      <div v-if="savingsPending" class="space-y-2">
+        <div v-for="i in 3" :key="i" class="h-10 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
+      <div v-else-if="savingsSummary" class="space-y-3">
+        <div class="space-y-2">
+          <div
+            v-for="bucket in savingsSummary.topBuckets"
+            :key="bucket.id"
+            class="rounded-lg border border-gray-200 dark:border-gray-800 p-3"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
+                <span v-if="bucket.icon" class="mr-1">{{ bucket.icon }}</span>{{ bucket.name }}
+              </p>
+              <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">{{ Math.round(bucket.progress) }}%</p>
+            </div>
+            <div class="mt-2 h-1.5 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+              <div class="h-full bg-amber-500 transition-all duration-500" :style="{ width: `${bucket.progress}%` }" />
+            </div>
+          </div>
+        </div>
+
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          Total saved:
+          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(savingsSummary.totalSaved) }}</span>
+          / {{ formatMoney(savingsSummary.totalTarget) }}
+        </p>
+      </div>
     </div>
 
     <!-- Debt snapshot -->
