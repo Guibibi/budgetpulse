@@ -36,5 +36,9 @@ export default defineEventHandler(async (event) => {
     .set({ simplefinId: null })
     .where(eq(accounts.id, targetAccount.id))
 
-  return { success: true }
+  return {
+    success: true,
+    accountId: targetAccount.id,
+    simplefinAccountId: targetAccount.simplefinId ?? null,
+  }
 })

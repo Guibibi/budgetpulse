@@ -6,10 +6,19 @@ import { decrypt } from '../../utils/crypto'
 import { SimpleFinClient } from '../../utils/simplefin'
 import { consumeSimpleFinQuota, SimpleFinQuotaExceededError } from '../../utils/simplefin-quota'
 import { syncUser } from '../../utils/sync-engine'
-import type { SimpleFinAccount } from '../../utils/simplefin'
 
-function inferAccountType(account: SimpleFinAccount): 'checking' | 'savings' | 'credit_card' {
-  const balanceNum = parseFloat(account.balance)
+type AccountType = 'checking' | 'savings' | 'credit_card'
+
+interface CreateNewSimplefinAccountInput {
+  id: string
+  name: string
+  org: { domain: string; name?: string }
+  type?: AccountType
+  balance: number
+}
+
+function inferAccountType(account: { balance: number; name: string; org: { domain?: string } }): AccountType {
+  const balanceNum = account.balance
   const nameLower = account.name.toLowerCase()
   const domainLower = (account.org.domain ?? '').toLowerCase()
 
@@ -26,11 +35,60 @@ function inferAccountType(account: SimpleFinAccount): 'checking' | 'savings' | '
   return 'checking'
 }
 
+function isAccountType(value: unknown): value is AccountType {
+  return value === 'checking' || value === 'savings' || value === 'credit_card'
+}
+
+function toClientAccount(account: Account) {
+  return {
+    ...account,
+    balance: account.balance / 100,
+    creditLimit: account.creditLimit != null ? account.creditLimit / 100 : null,
+    interestRate: account.interestRate != null ? account.interestRate * 100 : null,
+  }
+}
+
+function parseCreateNewSimplefinAccountInput(raw: unknown, expectedSimplefinAccountId: string): CreateNewSimplefinAccountInput | null {
+  if (!raw || typeof raw !== 'object') return null
+
+  const value = raw as {
+    id?: unknown
+    name?: unknown
+    org?: { domain?: unknown; name?: unknown } | unknown
+    type?: unknown
+    balance?: unknown
+  }
+
+  if (typeof value.id !== 'string' || value.id !== expectedSimplefinAccountId) return null
+  if (typeof value.name !== 'string' || value.name.trim() === '') return null
+  if (!value.org || typeof value.org !== 'object') return null
+
+  const org = value.org as { domain?: unknown; name?: unknown }
+  if (typeof org.domain !== 'string') return null
+
+  const parsedBalance = typeof value.balance === 'number'
+    ? value.balance
+    : (typeof value.balance === 'string' ? parseFloat(value.balance) : Number.NaN)
+  if (!Number.isFinite(parsedBalance)) return null
+
+  return {
+    id: value.id,
+    name: value.name,
+    org: {
+      domain: org.domain,
+      name: typeof org.name === 'string' && org.name.trim().length > 0 ? org.name : undefined,
+    },
+    type: isAccountType(value.type) ? value.type : undefined,
+    balance: parsedBalance,
+  }
+}
+
 export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
 
   const body = await readBody(event)
-  const { simplefinAccountId, budgetpulseAccountId, createNew, newAccountName } = body ?? {}
+  const { simplefinAccountId, budgetpulseAccountId, createNew, newAccountName, skipSync, simplefinAccount } = body ?? {}
+  const shouldSkipSync = skipSync === true
 
   if (!simplefinAccountId || typeof simplefinAccountId !== 'string') {
     throw createError({ statusCode: 400, statusMessage: 'simplefinAccountId is required' })
@@ -92,57 +150,77 @@ export default defineEventHandler(async (event) => {
     mappedAccount = updated
   }
   else {
-    // createNew path — need to fetch the SimpleFIN account
-    const connection = await db
-      .select()
-      .from(simplefinConnections)
-      .where(eq(simplefinConnections.userId, sessionUser.id))
-      .get()
+    const createInputFromClient = parseCreateNewSimplefinAccountInput(simplefinAccount, simplefinAccountId)
+    let newAccountSeed: CreateNewSimplefinAccountInput | null = createInputFromClient
 
-    if (!connection) {
-      throw createError({ statusCode: 404, statusMessage: 'No SimpleFIN connection found' })
-    }
+    // Fallback for older clients that don't send account metadata.
+    if (!newAccountSeed) {
+      const connection = await db
+        .select()
+        .from(simplefinConnections)
+        .where(eq(simplefinConnections.userId, sessionUser.id))
+        .get()
 
-    let accessUrl: string
-    try {
-      accessUrl = decrypt(connection.accessUrl)
-    }
-    catch {
-      throw createError({ statusCode: 500, statusMessage: 'Failed to decrypt SimpleFIN access URL' })
-    }
-
-    const client = new SimpleFinClient(accessUrl)
-
-    let simplefinData
-    try {
-      await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
-      simplefinData = await client.fetchAccounts()
-    }
-    catch (err) {
-      if (err instanceof SimpleFinQuotaExceededError) {
-        throw createError({
-          statusCode: 429,
-          statusMessage: err.message,
-          data: { retryAt: err.retryAt.toISOString() },
-        })
+      if (!connection) {
+        throw createError({ statusCode: 404, statusMessage: 'No SimpleFIN connection found' })
       }
-      throw createError({ statusCode: 502, statusMessage: String(err instanceof Error ? err.message : err) })
+
+      let accessUrl: string
+      try {
+        accessUrl = decrypt(connection.accessUrl)
+      }
+      catch {
+        throw createError({ statusCode: 500, statusMessage: 'Failed to decrypt SimpleFIN access URL' })
+      }
+
+      const client = new SimpleFinClient(accessUrl)
+
+      let simplefinData
+      try {
+        await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
+        simplefinData = await client.fetchAccounts()
+      }
+      catch (err) {
+        if (err instanceof SimpleFinQuotaExceededError) {
+          throw createError({
+            statusCode: 429,
+            statusMessage: err.message,
+            data: { retryAt: err.retryAt.toISOString() },
+          })
+        }
+        throw createError({ statusCode: 502, statusMessage: String(err instanceof Error ? err.message : err) })
+      }
+
+      const sfAccount = simplefinData.accounts.find(a => a.id === simplefinAccountId)
+      if (!sfAccount) {
+        throw createError({ statusCode: 404, statusMessage: 'SimpleFIN account not found' })
+      }
+
+      newAccountSeed = {
+        id: sfAccount.id,
+        name: sfAccount.name,
+        org: {
+          domain: sfAccount.org.domain,
+          name: sfAccount.org.name,
+        },
+        balance: parseFloat(sfAccount.balance),
+      }
     }
 
-    const sfAccount = simplefinData.accounts.find(a => a.id === simplefinAccountId)
-    if (!sfAccount) {
-      throw createError({ statusCode: 404, statusMessage: 'SimpleFIN account not found' })
+    if (!newAccountSeed) {
+      throw createError({ statusCode: 500, statusMessage: 'Failed to prepare account data for mapping' })
     }
 
-    const balanceCents = Math.round(parseFloat(sfAccount.balance) * 100)
-    const accountType = inferAccountType(sfAccount)
+    const safeBalance = Number.isFinite(newAccountSeed.balance) ? newAccountSeed.balance : 0
+    const balanceCents = Math.round(safeBalance * 100)
+    const accountType = newAccountSeed.type ?? inferAccountType(newAccountSeed)
 
     const [created] = await db
       .insert(accounts)
       .values({
         id: crypto.randomUUID(),
         userId: sessionUser.id,
-        name: (typeof newAccountName === 'string' && newAccountName.trim()) ? newAccountName.trim() : sfAccount.name,
+        name: (typeof newAccountName === 'string' && newAccountName.trim()) ? newAccountName.trim() : newAccountSeed.name,
         type: accountType,
         balance: balanceCents,
         simplefinId: simplefinAccountId,
@@ -154,17 +232,21 @@ export default defineEventHandler(async (event) => {
     mappedAccount = created
   }
 
+  let syncTriggered = false
   let syncError: string | null = null
-  try {
-    await syncUser(sessionUser.id)
-  }
-  catch (err) {
-    syncError = err instanceof Error ? err.message : String(err)
+  if (!shouldSkipSync) {
+    syncTriggered = true
+    try {
+      await syncUser(sessionUser.id)
+    }
+    catch (err) {
+      syncError = err instanceof Error ? err.message : String(err)
+    }
   }
 
   return {
-    ...mappedAccount,
-    syncTriggered: true,
+    ...toClientAccount(mappedAccount),
+    syncTriggered,
     syncError,
   }
 })

@@ -90,6 +90,39 @@ describe('sync endpoints', () => {
     expect(updated?.simplefinId).toBe('sf-1')
   })
 
+  it('maps an existing account without triggering sync when skipSync=true', async () => {
+    await db.insert(accounts).values({
+      id: 'acct-skip',
+      userId: USER_ID,
+      name: 'Savings',
+      type: 'savings',
+      balance: 0,
+      visibility: 'private',
+      createdAt: NOW,
+    })
+
+    ;(globalThis.readBody as Mock).mockResolvedValue({
+      simplefinAccountId: 'sf-skip',
+      budgetpulseAccountId: 'acct-skip',
+      skipSync: true,
+    })
+
+    const { default: handler } = await import('../../../server/api/sync/map.post')
+    const result = await handler({} as never)
+
+    expect(mocks.syncUser).not.toHaveBeenCalled()
+    expect(result.syncTriggered).toBe(false)
+    expect(result.syncError).toBeNull()
+
+    const updated = await db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.id, 'acct-skip'))
+      .get()
+
+    expect(updated?.simplefinId).toBe('sf-skip')
+  })
+
   it('unmaps an account by simplefinAccountId', async () => {
     await db.insert(accounts).values({
       id: 'acct-2',
@@ -109,7 +142,11 @@ describe('sync endpoints', () => {
     const { default: handler } = await import('../../../server/api/sync/unmap.post')
     const result = await handler({} as never)
 
-    expect(result).toEqual({ success: true })
+    expect(result).toEqual({
+      success: true,
+      accountId: 'acct-2',
+      simplefinAccountId: 'sf-2',
+    })
 
     const updated = await db
       .select()

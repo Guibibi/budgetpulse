@@ -4,10 +4,34 @@ import { useDB } from '../../utils/db'
 import { decrypt } from '../../utils/crypto'
 import { SimpleFinClient } from '../../utils/simplefin'
 import { consumeSimpleFinQuota, SimpleFinQuotaExceededError } from '../../utils/simplefin-quota'
-import type { SimpleFinAccount } from '../../utils/simplefin'
 
-function inferAccountType(account: SimpleFinAccount): 'checking' | 'savings' | 'credit_card' {
-  const balanceNum = parseFloat(account.balance)
+const SIMPLEFIN_ACCOUNTS_CACHE_TTL_MS = 15 * 60 * 1000
+
+interface CachedSimplefinAccount {
+  id: string
+  name: string
+  org: { domain: string; name?: string }
+  balance: number
+  currency: string
+}
+
+interface CachedEntry {
+  expiresAtMs: number
+  accounts: CachedSimplefinAccount[]
+}
+
+const simplefinAccountsCache = new Map<string, CachedEntry>()
+
+function pruneExpiredCacheEntries(nowMs: number) {
+  for (const [key, entry] of simplefinAccountsCache.entries()) {
+    if (entry.expiresAtMs <= nowMs) {
+      simplefinAccountsCache.delete(key)
+    }
+  }
+}
+
+function inferAccountType(account: Pick<CachedSimplefinAccount, 'balance' | 'name' | 'org'>): 'checking' | 'savings' | 'credit_card' {
+  const balanceNum = account.balance
   const nameLower = account.name.toLowerCase()
   const domainLower = (account.org.domain ?? '').toLowerCase()
 
@@ -28,6 +52,8 @@ export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
 
   const db = useDB()
+  const nowMs = Date.now()
+  pruneExpiredCacheEntries(nowMs)
 
   const connection = await db
     .select()
@@ -49,20 +75,44 @@ export default defineEventHandler(async (event) => {
 
   const client = new SimpleFinClient(accessUrl)
 
-  let simplefinData
-  try {
-    await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
-    simplefinData = await client.fetchAccounts()
-  }
-  catch (err) {
-    if (err instanceof SimpleFinQuotaExceededError) {
-      throw createError({
-        statusCode: 429,
-        statusMessage: err.message,
-        data: { retryAt: err.retryAt.toISOString() },
-      })
+  const cacheKey = `${connection.id}:${connection.accessUrl}`
+  const cached = simplefinAccountsCache.get(cacheKey)
+
+  let simplefinAccountsData: CachedSimplefinAccount[]
+  if (cached && cached.expiresAtMs > nowMs) {
+    simplefinAccountsData = cached.accounts
+  } else {
+    let simplefinData
+    try {
+      await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
+      simplefinData = await client.fetchAccounts()
     }
-    throw createError({ statusCode: 502, statusMessage: String(err instanceof Error ? err.message : err) })
+    catch (err) {
+      if (err instanceof SimpleFinQuotaExceededError) {
+        throw createError({
+          statusCode: 429,
+          statusMessage: err.message,
+          data: { retryAt: err.retryAt.toISOString() },
+        })
+      }
+      throw createError({ statusCode: 502, statusMessage: String(err instanceof Error ? err.message : err) })
+    }
+
+    simplefinAccountsData = simplefinData.accounts.map(sfAccount => ({
+      id: sfAccount.id,
+      name: sfAccount.name,
+      org: {
+        domain: sfAccount.org.domain,
+        name: sfAccount.org.name,
+      },
+      balance: parseFloat(sfAccount.balance),
+      currency: sfAccount.currency,
+    }))
+
+    simplefinAccountsCache.set(cacheKey, {
+      expiresAtMs: nowMs + SIMPLEFIN_ACCOUNTS_CACHE_TTL_MS,
+      accounts: simplefinAccountsData,
+    })
   }
 
   const userAccounts = await db
@@ -77,17 +127,14 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  return simplefinData.accounts.map((sfAccount) => {
+  return simplefinAccountsData.map((sfAccount) => {
     const mappedAccountId = mappingBySimplefinId.get(sfAccount.id)
     return {
       id: sfAccount.id,
       name: sfAccount.name,
-      org: {
-        domain: sfAccount.org.domain,
-        name: sfAccount.org.name,
-      },
+      org: sfAccount.org,
       type: inferAccountType(sfAccount),
-      balance: parseFloat(sfAccount.balance),
+      balance: sfAccount.balance,
       currency: sfAccount.currency,
       mapped: mappedAccountId !== undefined,
       mappedAccountId: mappedAccountId ?? undefined,

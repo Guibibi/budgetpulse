@@ -1,5 +1,5 @@
 <template>
-  <div class="max-w-4xl mx-auto p-6 space-y-8">
+  <div class="settings-page max-w-4xl mx-auto p-6 space-y-8">
     <h1 class="text-2xl font-bold">Settings</h1>
 
     <!-- Accounts Section -->
@@ -109,6 +109,12 @@
       </div>
 
       <UCard>
+        <div v-if="loadingSyncStatus" class="flex items-center gap-2 text-sm text-gray-500 py-1">
+          <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
+          <span>Checking SimpleFIN connection...</span>
+        </div>
+
+        <template v-else>
         <!-- Disconnected state -->
         <div v-if="!syncStatus.connected" class="space-y-4">
           <p class="text-sm text-gray-500">
@@ -156,6 +162,7 @@
             </UButton>
           </div>
         </div>
+        </template>
       </UCard>
     </section>
 
@@ -165,8 +172,20 @@
         <h2 class="text-xl font-semibold">Account Mapping</h2>
       </div>
       <p class="text-sm text-gray-500 mb-4">Map your SimpleFIN bank accounts to BudgetPulse accounts.</p>
+      <p class="text-xs text-gray-500 mb-4">Mapping does not auto-sync to save quota. Use "Sync Now" after finishing your mappings.</p>
 
-      <UCard v-if="simplefinAccounts.length === 0">
+      <UCard v-if="loadingSimplefinAccounts">
+        <div class="flex items-center justify-center gap-2 text-sm text-gray-500 py-4">
+          <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
+          <span>Loading SimpleFIN accounts...</span>
+        </div>
+      </UCard>
+
+      <UCard v-else-if="simplefinAccountsError">
+        <p class="text-center text-red-500 py-4 text-sm">{{ simplefinAccountsError }}</p>
+      </UCard>
+
+      <UCard v-else-if="simplefinAccounts.length === 0">
         <p class="text-center text-gray-500 py-4">No SimpleFIN accounts found. Try syncing first.</p>
       </UCard>
 
@@ -184,15 +203,27 @@
 
             <div v-if="!sfAccount.mapped" class="flex items-center gap-2 flex-wrap">
               <USelect
-                v-model="mappingSelections[sfAccount.id]"
-                :options="accountSelectOptions"
+                :model-value="selectedMappingAccountId(sfAccount.id)"
+                :items="accountSelectOptions"
                 placeholder="Select account"
                 class="min-w-40"
+                :disabled="Boolean(mappingInProgress[sfAccount.id])"
+                @update:model-value="updateMappingSelection(sfAccount.id, $event)"
               />
-              <UButton size="sm" @click="mapAccount(sfAccount.id, mappingSelections[sfAccount.id])">
+              <UButton
+                size="sm"
+                :loading="Boolean(mappingInProgress[sfAccount.id])"
+                :disabled="!canMapAccount(sfAccount.id)"
+                @click="mapAccount(sfAccount.id)"
+              >
                 Map
               </UButton>
-              <UButton size="sm" variant="outline" @click="mapAccountCreateNew(sfAccount.id)">
+              <UButton
+                size="sm"
+                variant="outline"
+                :disabled="Boolean(mappingInProgress[sfAccount.id])"
+                @click="mapAccountCreateNew(sfAccount.id)"
+              >
                 Create New
               </UButton>
             </div>
@@ -205,7 +236,7 @@
                 size="sm"
                 color="error"
                 variant="outline"
-                @click="sfAccount.mappedAccountId && unmapAccount(sfAccount.mappedAccountId)"
+                @click="sfAccount.mappedAccountId && unmapAccount(sfAccount)"
               >
                 Unmap
               </UButton>
@@ -283,6 +314,7 @@ interface Account {
   creditLimit: number | null
   interestRate: number | null
   visibility: string
+  simplefinId?: string | null
 }
 
 const accounts = ref<Account[]>([])
@@ -418,9 +450,10 @@ async function deleteAccount() {
   deleting.value = true
   deleteError.value = ''
   try {
-    await $fetch(`/api/accounts/${deletingAccount.value.id}`, { method: 'DELETE' })
-    accounts.value = accounts.value.filter((a) => a.id !== deletingAccount.value!.id)
-    await loadSimplefinAccounts()
+    const deletedAccountId = deletingAccount.value.id
+    await $fetch(`/api/accounts/${deletedAccountId}`, { method: 'DELETE' })
+    accounts.value = accounts.value.filter((a) => a.id !== deletedAccountId)
+    markSimplefinAccountUnmappedByMappedAccountId(deletedAccountId)
     showDeleteModal.value = false
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
@@ -454,6 +487,17 @@ interface SyncResult {
   categorized: number
 }
 
+interface MapAccountResponse extends Account {
+  syncTriggered: boolean
+  syncError: string | null
+}
+
+interface UnmapResponse {
+  success: boolean
+  accountId: string
+  simplefinAccountId: string | null
+}
+
 interface SimplefinAccount {
   id: string
   name: string
@@ -471,8 +515,12 @@ const syncStatus = ref<SyncStatus>({
   syncStatus: 'idle',
   errorMessage: null,
 })
+const loadingSyncStatus = ref(true)
 const simplefinAccounts = ref<SimplefinAccount[]>([])
+const loadingSimplefinAccounts = ref(false)
+const simplefinAccountsError = ref('')
 const mappingSelections = ref<Record<string, string>>({})
+const mappingInProgress = ref<Record<string, boolean>>({})
 
 const setupToken = ref('')
 const claiming = ref(false)
@@ -497,19 +545,32 @@ function syncStatusColor(status: string): 'success' | 'warning' | 'error' | 'neu
 }
 
 async function loadSyncStatus() {
+  loadingSyncStatus.value = true
   try {
     syncStatus.value = await $fetch<SyncStatus>('/api/sync/status')
   } catch {
     syncStatus.value = { connected: false, lastSyncedAt: null, syncStatus: 'idle', errorMessage: null }
+  } finally {
+    loadingSyncStatus.value = false
   }
 }
 
 async function loadSimplefinAccounts() {
-  if (!syncStatus.value.connected) return
+  if (!syncStatus.value.connected) {
+    simplefinAccounts.value = []
+    simplefinAccountsError.value = ''
+    return
+  }
+  loadingSimplefinAccounts.value = true
+  simplefinAccountsError.value = ''
   try {
     simplefinAccounts.value = await $fetch<SimplefinAccount[]>('/api/sync/accounts')
-  } catch {
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    simplefinAccountsError.value = e?.data?.statusMessage ?? 'Failed to load SimpleFIN accounts.'
     simplefinAccounts.value = []
+  } finally {
+    loadingSimplefinAccounts.value = false
   }
 }
 
@@ -538,9 +599,8 @@ async function syncNow() {
   syncing.value = true
   try {
     const result = await $fetch<SyncResult>('/api/sync/now', { method: 'POST' })
-    await loadSyncStatus()
-    await loadSimplefinAccounts()
-    await loadAccounts()
+    await Promise.all([loadSyncStatus(), loadAccounts()])
+    refreshSimplefinBalancesFromMappedAccounts()
     toast.add({
       title: `Synced ${result.synced} transactions, updated ${result.updated}`,
       color: 'success',
@@ -581,56 +641,192 @@ const accountSelectOptions = computed(() =>
   accounts.value.map((a) => ({ label: a.name, value: a.id })),
 )
 
+function setMappingInProgress(simplefinAccountId: string, inProgress: boolean) {
+  mappingInProgress.value[simplefinAccountId] = inProgress
+}
+
+function selectedMappingAccountId(simplefinAccountId: string): string {
+  return mappingSelections.value[simplefinAccountId] ?? ''
+}
+
+function updateMappingSelection(simplefinAccountId: string, value: unknown) {
+  if (typeof value === 'string') {
+    mappingSelections.value[simplefinAccountId] = value
+    return
+  }
+
+  if (value && typeof value === 'object' && 'value' in value) {
+    const candidate = (value as { value?: unknown }).value
+    mappingSelections.value[simplefinAccountId] = typeof candidate === 'string'
+      ? candidate
+      : (candidate != null ? String(candidate) : '')
+    return
+  }
+
+  mappingSelections.value[simplefinAccountId] = value != null ? String(value) : ''
+}
+
+function canMapAccount(simplefinAccountId: string): boolean {
+  return selectedMappingAccountId(simplefinAccountId).length > 0 && !mappingInProgress.value[simplefinAccountId]
+}
+
+function upsertAccount(next: Account) {
+  const idx = accounts.value.findIndex(a => a.id === next.id)
+  if (idx === -1) {
+    accounts.value.push(next)
+  } else {
+    accounts.value[idx] = next
+  }
+}
+
+function markSimplefinAccountMapped(simplefinAccountId: string, mappedAccountId: string) {
+  simplefinAccounts.value = simplefinAccounts.value.map((account) => {
+    if (account.id !== simplefinAccountId) return account
+    return {
+      ...account,
+      mapped: true,
+      mappedAccountId,
+    }
+  })
+}
+
+function markSimplefinAccountUnmapped(simplefinAccountId: string) {
+  simplefinAccounts.value = simplefinAccounts.value.map((account) => {
+    if (account.id !== simplefinAccountId) return account
+    return {
+      ...account,
+      mapped: false,
+      mappedAccountId: undefined,
+    }
+  })
+}
+
+function markSimplefinAccountUnmappedByMappedAccountId(accountId: string) {
+  simplefinAccounts.value = simplefinAccounts.value.map((account) => {
+    if (account.mappedAccountId !== accountId) return account
+    return {
+      ...account,
+      mapped: false,
+      mappedAccountId: undefined,
+    }
+  })
+}
+
+function refreshSimplefinBalancesFromMappedAccounts() {
+  simplefinAccounts.value = simplefinAccounts.value.map((sfAccount) => {
+    if (!sfAccount.mappedAccountId) return sfAccount
+    const mappedAccount = accounts.value.find(a => a.id === sfAccount.mappedAccountId)
+    if (!mappedAccount) return sfAccount
+    return {
+      ...sfAccount,
+      balance: mappedAccount.balance,
+    }
+  })
+}
+
+function simplefinAccountPayload(simplefinAccountId: string) {
+  const sfAccount = simplefinAccounts.value.find(account => account.id === simplefinAccountId)
+  if (!sfAccount) return undefined
+  return {
+    id: sfAccount.id,
+    name: sfAccount.name,
+    org: sfAccount.org,
+    type: sfAccount.type,
+    balance: sfAccount.balance,
+  }
+}
+
 function accountNameById(id?: string): string {
   if (!id) return '—'
   return accounts.value.find((a) => a.id === id)?.name ?? id
 }
 
-async function mapAccount(simplefinAccountId: string, budgetpulseAccountId: string) {
+async function mapAccount(simplefinAccountId: string) {
+  const budgetpulseAccountId = selectedMappingAccountId(simplefinAccountId)
   if (!budgetpulseAccountId) return
+  setMappingInProgress(simplefinAccountId, true)
   try {
-    const result = await $fetch<{ syncError?: string | null }>('/api/sync/map', {
+    const result = await $fetch<MapAccountResponse>('/api/sync/map', {
       method: 'POST',
-      body: { simplefinAccountId, budgetpulseAccountId },
+      body: { simplefinAccountId, budgetpulseAccountId, skipSync: true },
     })
-    await Promise.all([loadSyncStatus(), loadSimplefinAccounts(), loadAccounts()])
-    if (result.syncError) {
+    upsertAccount(result)
+    markSimplefinAccountMapped(simplefinAccountId, result.id)
+    mappingSelections.value[simplefinAccountId] = ''
+
+    if (result.syncTriggered) {
+      await Promise.all([loadSyncStatus(), loadAccounts()])
+      refreshSimplefinBalancesFromMappedAccounts()
+    }
+
+    if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
-    } else {
+    } else if (result.syncTriggered) {
       toast.add({ title: 'Account mapped and synced', color: 'success' })
+    } else {
+      toast.add({ title: 'Account mapped. Run Sync Now when you finish mapping.', color: 'success' })
     }
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     toast.add({ title: e?.data?.statusMessage ?? 'Mapping failed', color: 'error' })
+  } finally {
+    setMappingInProgress(simplefinAccountId, false)
   }
 }
 
 async function mapAccountCreateNew(simplefinAccountId: string) {
+  setMappingInProgress(simplefinAccountId, true)
   try {
-    const result = await $fetch<{ syncError?: string | null }>('/api/sync/map', {
+    const result = await $fetch<MapAccountResponse>('/api/sync/map', {
       method: 'POST',
-      body: { simplefinAccountId, createNew: true },
+      body: {
+        simplefinAccountId,
+        createNew: true,
+        skipSync: true,
+        simplefinAccount: simplefinAccountPayload(simplefinAccountId),
+      },
     })
-    await Promise.all([loadSyncStatus(), loadSimplefinAccounts(), loadAccounts()])
-    if (result.syncError) {
+    upsertAccount(result)
+    markSimplefinAccountMapped(simplefinAccountId, result.id)
+    mappingSelections.value[simplefinAccountId] = ''
+
+    if (result.syncTriggered) {
+      await Promise.all([loadSyncStatus(), loadAccounts()])
+      refreshSimplefinBalancesFromMappedAccounts()
+    }
+
+    if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
-    } else {
+    } else if (result.syncTriggered) {
       toast.add({ title: 'Account created, mapped, and synced', color: 'success' })
+    } else {
+      toast.add({ title: 'Account created and mapped. Run Sync Now when you finish mapping.', color: 'success' })
     }
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     toast.add({ title: e?.data?.statusMessage ?? 'Failed to create and map account', color: 'error' })
+  } finally {
+    setMappingInProgress(simplefinAccountId, false)
   }
 }
 
-async function unmapAccount(accountId: string) {
+async function unmapAccount(sfAccount: SimplefinAccount) {
+  if (!sfAccount.mappedAccountId) return
   try {
-    await $fetch('/api/sync/unmap', {
+    const result = await $fetch<UnmapResponse>('/api/sync/unmap', {
       method: 'POST',
-      body: { accountId },
+      body: { accountId: sfAccount.mappedAccountId },
     })
-    await loadSimplefinAccounts()
-    await loadAccounts()
+
+    accounts.value = accounts.value.map((account) => {
+      if (account.id !== result.accountId) return account
+      return {
+        ...account,
+        simplefinId: null,
+      }
+    })
+
+    markSimplefinAccountUnmapped(result.simplefinAccountId ?? sfAccount.id)
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     toast.add({ title: e?.data?.statusMessage ?? 'Unmap failed', color: 'error' })
@@ -721,3 +917,13 @@ onMounted(async () => {
   await loadSimplefinAccounts()
 })
 </script>
+
+<style scoped>
+.settings-page :deep(button:not(:disabled)) {
+  cursor: pointer;
+}
+
+.settings-page :deep(button:disabled) {
+  cursor: not-allowed;
+}
+</style>
