@@ -539,7 +539,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="max-w-6xl mx-auto space-y-6">
+  <div class="bp-page-shell bp-page-shell--wide space-y-6">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Savings Buckets</h1>

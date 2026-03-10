@@ -2208,7 +2208,7 @@ watch(
 
 <style scoped>
 .settings-page {
-  width: min(74rem, 100%);
+  width: min(116rem, 100%);
   margin-inline: auto;
   padding: clamp(1rem, 2vw, 2rem);
   display: grid;

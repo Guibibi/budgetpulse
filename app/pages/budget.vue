@@ -135,6 +135,16 @@ const totalPercentUsed = computed(() => {
 
 const totalPercentClass = computed(() => percentClass(totalPercentUsed.value))
 const totalPercentWidth = computed(() => `${Math.min(100, Math.max(totalPercentUsed.value, 0))}%`)
+const totalRemaining = computed(() => {
+  if (!summary.value) return 0
+  return summary.value.totalBudgeted - summary.value.totalSpent
+})
+const budgetedCategoryCount = computed(() =>
+  (summary.value?.categories ?? []).filter(category => category.budgetAmount > 0).length,
+)
+const overBudgetCount = computed(() =>
+  (summary.value?.categories ?? []).filter(category => category.budgetAmount > 0 && category.percentUsed > 100).length,
+)
 
 const budgetedEssential = computed(() =>
   (summary.value?.categories ?? []).filter(category => category.budgetAmount > 0 && category.isEssential),
@@ -278,42 +288,70 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="max-w-6xl mx-auto space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-2">
-        <UButton
-          icon="i-heroicons-chevron-left"
-          variant="outline"
-          color="neutral"
-          @click="currentMonth = shiftMonth(currentMonth, -1)"
-        />
-        <h1 class="text-2xl font-bold">{{ formatMonthLabel(currentMonth) }}</h1>
-        <UButton
-          icon="i-heroicons-chevron-right"
-          variant="outline"
-          color="neutral"
-          @click="currentMonth = shiftMonth(currentMonth, 1)"
-        />
+  <div class="bp-page-shell bp-page-shell--wide space-y-6">
+    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <UButton
+            icon="i-heroicons-chevron-left"
+            variant="outline"
+            color="neutral"
+            @click="currentMonth = shiftMonth(currentMonth, -1)"
+          />
+          <div>
+            <h1 class="text-2xl font-semibold tracking-tight text-gray-100">{{ formatMonthLabel(currentMonth) }}</h1>
+            <p class="text-sm text-gray-400">Plan intentionally, then track calmly.</p>
+          </div>
+          <UButton
+            icon="i-heroicons-chevron-right"
+            variant="outline"
+            color="neutral"
+            @click="currentMonth = shiftMonth(currentMonth, 1)"
+          />
+        </div>
+
+        <UButton icon="i-heroicons-cog-6-tooth" variant="soft" @click="setupOpen = true">
+          Edit Budgets
+        </UButton>
       </div>
 
-      <UButton icon="i-heroicons-cog-6-tooth" variant="soft" @click="setupOpen = true">
-        Edit Budgets
-      </UButton>
-    </div>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Budgeted</p>
+          <p class="bp-metric-value text-gray-100">{{ formatMoney(summary?.totalBudgeted ?? 0) }}</p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Spent</p>
+          <p class="bp-metric-value text-amber-300">{{ formatMoney(summary?.totalSpent ?? 0) }}</p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Remaining</p>
+          <p class="bp-metric-value" :class="totalRemaining >= 0 ? 'text-emerald-300' : 'text-rose-300'">
+            {{ formatMoney(totalRemaining) }}
+          </p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Categories Over</p>
+          <p class="bp-metric-value" :class="overBudgetCount > 0 ? 'text-rose-300' : 'text-emerald-300'">
+            {{ overBudgetCount }} / {{ budgetedCategoryCount }}
+          </p>
+        </div>
+      </div>
+    </section>
 
     <UAlert v-if="summaryError" color="error" :description="summaryError" />
 
-    <UCard>
+    <UCard class="bp-surface-panel bp-accent-rail">
       <div v-if="summaryLoading && !summary" class="space-y-2">
-        <div class="h-4 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
-        <div class="h-3 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+        <div class="h-4 rounded bg-gray-800 animate-pulse" />
+        <div class="h-3 rounded bg-gray-800 animate-pulse" />
       </div>
       <div v-else-if="summary" class="space-y-2">
-        <p class="text-sm text-gray-500">
-          Spent <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(summary.totalSpent) }}</span>
+        <p class="text-sm text-gray-400">
+          Spent <span class="font-semibold text-gray-100">{{ formatMoney(summary.totalSpent) }}</span>
           of {{ formatMoney(summary.totalBudgeted) }} budget ({{ Math.round(totalPercentUsed) }}%)
         </p>
-        <div class="h-3 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+        <div class="h-3 overflow-hidden rounded bg-gray-800">
           <div class="h-full transition-all" :class="totalPercentClass" :style="{ width: totalPercentWidth }" />
         </div>
       </div>
@@ -321,14 +359,14 @@ onMounted(() => {
 
     <div
       v-if="summary && summary.uncategorizedCount > 0 && showUncategorizedAlert"
-      class="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30 p-3 flex flex-wrap items-center justify-between gap-2"
+      class="bp-accent-notice flex flex-wrap items-center justify-between gap-2 rounded-lg p-3"
     >
-      <p class="text-sm text-amber-900 dark:text-amber-200">
+      <p class="text-sm text-amber-100">
         {{ summary.uncategorizedCount }} uncategorized transaction{{ summary.uncategorizedCount > 1 ? 's' : '' }}
         ({{ formatMoney(summary.totalUncategorized) }}) are not tracked against any budget.
       </p>
       <div class="flex items-center gap-2">
-        <NuxtLink :to="uncategorizedLink" class="text-sm font-medium text-amber-900 dark:text-amber-200 underline">
+        <NuxtLink :to="uncategorizedLink" class="text-sm font-medium text-amber-100 underline">
           Review uncategorized
         </NuxtLink>
         <UButton size="xs" variant="ghost" color="neutral" @click="showUncategorizedAlert = false">
@@ -337,9 +375,9 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="noBudgetsSet" class="rounded-lg border border-primary-200 dark:border-primary-900 p-5 bg-primary-50/50 dark:bg-primary-950/20">
-      <h2 class="text-lg font-semibold">Set your first monthly budgets</h2>
-      <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+    <div v-if="noBudgetsSet" class="bp-surface-panel bp-accent-rail rounded-lg p-5">
+      <h2 class="text-lg font-semibold text-gray-100">Set your first monthly budgets</h2>
+      <p class="mt-1 text-sm text-gray-400">
         Add target amounts by category to track budget versus actual spending.
       </p>
       <UButton class="mt-3" @click="setupOpen = true">
@@ -347,27 +385,27 @@ onMounted(() => {
       </UButton>
     </div>
 
-    <section>
-      <h2 class="text-lg font-semibold mb-3">Essential</h2>
-      <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-500">No essential budgets yet.</div>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <h2 class="mb-3 text-lg font-semibold text-gray-100">Essential</h2>
+      <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-400">No essential budgets yet.</div>
+      <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <button
           v-for="category in budgetedEssential"
           :key="category.id"
           type="button"
-          class="text-left rounded-lg border border-gray-200 dark:border-gray-800 p-4 bg-white dark:bg-gray-900 hover:border-primary-400 transition-colors"
+          class="bp-soft-card text-left"
           @click="openCategory(category.id)"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="font-semibold truncate">
+            <p class="truncate font-semibold text-gray-100">
               <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
             </p>
-            <span class="text-sm font-medium">{{ Math.round(category.percentUsed) }}%</span>
+            <span class="text-sm font-medium text-gray-200">{{ Math.round(category.percentUsed) }}%</span>
           </div>
-          <p class="text-sm text-gray-500 mt-1">
+          <p class="mt-1 text-sm text-gray-400">
             {{ formatMoney(category.spent) }} / {{ formatMoney(category.budgetAmount) }}
           </p>
-          <div class="h-2 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden mt-2">
+          <div class="mt-2 h-2 overflow-hidden rounded bg-gray-800">
             <div
               class="h-full transition-all"
               :class="percentClass(category.percentUsed)"
@@ -381,27 +419,27 @@ onMounted(() => {
       </div>
     </section>
 
-    <section>
-      <h2 class="text-lg font-semibold mb-3">Discretionary</h2>
-      <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-500">No discretionary budgets yet.</div>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <h2 class="mb-3 text-lg font-semibold text-gray-100">Discretionary</h2>
+      <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-400">No discretionary budgets yet.</div>
+      <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <button
           v-for="category in budgetedDiscretionary"
           :key="category.id"
           type="button"
-          class="text-left rounded-lg border border-gray-200 dark:border-gray-800 p-4 bg-white dark:bg-gray-900 hover:border-primary-400 transition-colors"
+          class="bp-soft-card text-left"
           @click="openCategory(category.id)"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="font-semibold truncate">
+            <p class="truncate font-semibold text-gray-100">
               <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
             </p>
-            <span class="text-sm font-medium">{{ Math.round(category.percentUsed) }}%</span>
+            <span class="text-sm font-medium text-gray-200">{{ Math.round(category.percentUsed) }}%</span>
           </div>
-          <p class="text-sm text-gray-500 mt-1">
+          <p class="mt-1 text-sm text-gray-400">
             {{ formatMoney(category.spent) }} / {{ formatMoney(category.budgetAmount) }}
           </p>
-          <div class="h-2 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden mt-2">
+          <div class="mt-2 h-2 overflow-hidden rounded bg-gray-800">
             <div
               class="h-full transition-all"
               :class="percentClass(category.percentUsed)"
@@ -415,43 +453,43 @@ onMounted(() => {
       </div>
     </section>
 
-    <section>
+    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
       <button
         type="button"
-        class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-3 flex items-center justify-between"
+        class="flex w-full items-center justify-between rounded-lg border border-dashed border-gray-700 p-3"
         @click="showUnbudgeted = !showUnbudgeted"
       >
-        <span class="font-medium">Unbudgeted Categories With Spending</span>
+        <span class="font-medium text-gray-100">Unbudgeted Categories With Spending</span>
         <span class="text-sm text-gray-500">{{ showUnbudgeted ? 'Hide' : 'Show' }}</span>
       </button>
 
       <div v-if="showUnbudgeted" class="mt-3 space-y-2">
-        <div v-if="unbudgetedSpent.length === 0" class="text-sm text-gray-500">
+        <div v-if="unbudgetedSpent.length === 0" class="text-sm text-gray-400">
           No unbudgeted spending this month.
         </div>
         <div
           v-for="category in unbudgetedSpent"
           :key="category.id"
-          class="rounded-lg border border-gray-200 dark:border-gray-800 p-3 bg-white dark:bg-gray-900 flex items-center justify-between gap-2"
+          class="flex items-center justify-between gap-2 rounded-lg border border-gray-700 bg-gray-900/60 p-3"
         >
           <div>
-            <p class="font-medium">
+            <p class="font-medium text-gray-100">
               <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
             </p>
             <p class="text-xs text-gray-500">Set a budget for this category?</p>
           </div>
-          <span class="text-sm font-semibold text-red-500">{{ formatMoney(category.spent) }}</span>
+          <span class="text-sm font-semibold text-rose-300">{{ formatMoney(category.spent) }}</span>
         </div>
       </div>
     </section>
 
-    <UCard>
+    <UCard class="bp-surface-panel bp-accent-rail">
       <div class="flex items-center justify-between mb-2">
-        <h2 class="text-lg font-semibold">Budget vs Actual Trend</h2>
+        <h2 class="text-lg font-semibold text-gray-100">Budget vs Actual Trend</h2>
         <span class="text-xs text-gray-500">Last 6 months</span>
       </div>
-      <div v-if="historyLoading" class="h-64 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
-      <div v-else-if="history.length === 0" class="text-sm text-gray-500">Not enough data yet.</div>
+      <div v-if="historyLoading" class="h-64 animate-pulse rounded bg-gray-800" />
+      <div v-else-if="history.length === 0" class="text-sm text-gray-400">Not enough data yet.</div>
       <ClientOnly v-else>
         <div class="h-72">
           <Bar :data="chartData" :options="chartOptions" />

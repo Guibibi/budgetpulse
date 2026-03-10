@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Line } from 'vue-chartjs'
+import { parseDate, type DateValue } from '@internationalized/date'
 import {
   CategoryScale,
   Chart as ChartJS,
@@ -16,6 +17,7 @@ definePageMeta({ middleware: 'auth', layout: 'default' })
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler)
 
 type DebtStrategy = 'avalanche' | 'snowball'
+type SimulatorMode = 'payment' | 'targetDate'
 
 interface DebtCard {
   id: string
@@ -83,32 +85,54 @@ interface CompareResponse {
   recommendation: DebtStrategy
 }
 
+interface PulseResponse {
+  pulse: number
+}
+
+interface RequiredPaymentResponse {
+  strategy: DebtStrategy
+  targetMonth: string
+  requiredMonthlyPayment: number
+  projectedPayoffDate: string
+  feasible: boolean
+}
+
 const overview = ref<DebtOverview | null>(null)
 const overviewLoading = ref(true)
 const overviewError = ref('')
 
 const strategy = ref<DebtStrategy>('avalanche')
+const simulatorMode = ref<SimulatorMode>('payment')
 const monthlyPayment = ref(0)
+const targetMonth = ref(getMonthKeyFromNow(12))
 const avalancheSimulation = ref<SimulationResponse | null>(null)
 const snowballSimulation = ref<SimulationResponse | null>(null)
 const comparison = ref<CompareResponse | null>(null)
+const requiredPayment = ref<RequiredPaymentResponse | null>(null)
+const pulse = ref<number | null>(null)
 const simulatorLoading = ref(false)
 const simulatorError = ref('')
+const plannerLoading = ref(false)
+const plannerError = ref('')
 const simulationReady = ref(false)
 const expandedCardIds = ref<string[]>([])
 
-let debounceHandle: ReturnType<typeof setTimeout> | null = null
+const earliestTargetMonth = getMonthKeyFromNow(1)
+const latestTargetMonth = getMonthKeyFromNow(360)
+const minTargetDate = parseDate(`${earliestTargetMonth}-01`)
+const maxTargetDate = parseDate(`${latestTargetMonth}-01`)
+
+let simulationDebounceHandle: ReturnType<typeof setTimeout> | null = null
+let plannerDebounceHandle: ReturnType<typeof setTimeout> | null = null
 
 const hasCards = computed(() => (overview.value?.cards.length ?? 0) > 0)
 
 const minimumPayment = computed(() => overview.value?.totalMinPayment ?? 0)
-const maximumPayment = computed(() => {
-  const totalDebt = overview.value?.totalDebt ?? 0
-  const minPayment = minimumPayment.value
-  if (totalDebt <= 0) return minPayment
-  const cap = minPayment * 3
-  return Math.max(minPayment, Math.min(cap, totalDebt))
-})
+const extraPayment = computed(() => Math.max(0, monthlyPayment.value - minimumPayment.value))
+const affordableExtra = computed(() => Math.max(0, pulse.value ?? 0))
+const affordabilityGap = computed(() => Math.max(0, extraPayment.value - affordableExtra.value))
+const showAffordabilityWarning = computed(() => pulse.value != null && affordabilityGap.value > 0)
+const affordablePayment = computed(() => minimumPayment.value + affordableExtra.value)
 
 const dailyInterestTotal = computed(() =>
   (overview.value?.cards ?? []).reduce((sum, card) => sum + card.dailyInterest, 0),
@@ -117,6 +141,15 @@ const dailyInterestTotal = computed(() =>
 const selectedSimulation = computed(() =>
   strategy.value === 'avalanche' ? avalancheSimulation.value : snowballSimulation.value,
 )
+const targetDateValue = computed<DateValue>({
+  get: () => parseDate(`${targetMonth.value}-01`),
+  set: (value) => {
+    const [year, month] = value.toString().split('-')
+    if (year && month) {
+      targetMonth.value = `${year}-${month}`
+    }
+  },
+})
 
 const comparisonSummary = computed(() => {
   const result = comparison.value
@@ -156,6 +189,25 @@ const monthlyPrincipalPace = computed(() =>
   (selectedSimulation.value?.timeline[0]?.payments ?? [])
     .reduce((sum, payment) => sum + Math.max(0, payment.principalPaid), 0),
 )
+
+const timelinePreview = computed(() => {
+  const timeline = selectedSimulation.value?.timeline ?? []
+  if (timeline.length === 0) return []
+
+  const baseline = Math.max(1, overview.value?.totalDebt ?? timeline[0].totalBalance)
+  return timeline.slice(0, 12).map((entry, index) => {
+    const previousBalance = index === 0 ? baseline : timeline[index - 1]?.totalBalance ?? baseline
+    const paidThisMonth = Math.max(0, previousBalance - entry.totalBalance)
+    const progress = Math.min(100, Math.max(0, ((baseline - entry.totalBalance) / baseline) * 100))
+
+    return {
+      month: entry.month,
+      totalBalance: entry.totalBalance,
+      paidThisMonth,
+      progress,
+    }
+  })
+})
 
 const chartData = computed(() => {
   const avalancheTimeline = avalancheSimulation.value?.timeline ?? []
@@ -236,9 +288,17 @@ function formatMonthLabel(month: string) {
   return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
+function getMonthKeyFromNow(offsetMonths: number) {
+  const now = new Date()
+  const monthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1))
+  const year = monthDate.getUTCFullYear()
+  const month = String(monthDate.getUTCMonth() + 1).padStart(2, '0')
+  return `${year}-${month}`
+}
+
 function clampPayment(value: number) {
   if (!Number.isFinite(value)) return minimumPayment.value
-  return Math.min(maximumPayment.value, Math.max(minimumPayment.value, value))
+  return Math.max(minimumPayment.value, value)
 }
 
 function toggleCard(cardId: string) {
@@ -247,14 +307,50 @@ function toggleCard(cardId: string) {
     : [...expandedCardIds.value, cardId]
 }
 
+function useAffordablePayment() {
+  monthlyPayment.value = clampPayment(affordablePayment.value)
+}
+
+function useMinimumPayment() {
+  monthlyPayment.value = minimumPayment.value
+}
+
+function scheduleSimulation() {
+  if (simulationDebounceHandle) {
+    clearTimeout(simulationDebounceHandle)
+  }
+  simulationDebounceHandle = setTimeout(() => {
+    runSimulation()
+  }, 300)
+}
+
+function scheduleRequiredPayment() {
+  if (plannerDebounceHandle) {
+    clearTimeout(plannerDebounceHandle)
+  }
+  plannerDebounceHandle = setTimeout(() => {
+    runRequiredPaymentPlanner()
+  }, 300)
+}
+
 async function loadOverview() {
   overviewLoading.value = true
   overviewError.value = ''
   try {
-    overview.value = await $fetch<DebtOverview>('/api/debt/overview')
-    monthlyPayment.value = overview.value.totalMinPayment
+    const [overviewResponse, pulseResponse] = await Promise.all([
+      $fetch<DebtOverview>('/api/debt/overview'),
+      $fetch<PulseResponse>('/api/pulse').catch(() => null),
+    ])
+
+    overview.value = overviewResponse
+    pulse.value = pulseResponse?.pulse ?? null
+    monthlyPayment.value = overviewResponse.totalMinPayment
+    requiredPayment.value = null
     simulationReady.value = true
-    if (overview.value.cards.length > 0 && overview.value.totalDebt > 0) {
+    if (overviewResponse.cards.length > 0 && overviewResponse.totalDebt > 0) {
+      if (simulatorMode.value === 'targetDate') {
+        await runRequiredPaymentPlanner()
+      }
       await runSimulation()
     }
   } catch (error: unknown) {
@@ -262,6 +358,32 @@ async function loadOverview() {
     overviewError.value = e?.data?.statusMessage ?? 'Failed to load debt overview.'
   } finally {
     overviewLoading.value = false
+  }
+}
+
+async function runRequiredPaymentPlanner() {
+  if (!overview.value || !hasCards.value || overview.value.totalDebt <= 0) return
+  if (!targetMonth.value) return
+
+  plannerLoading.value = true
+  plannerError.value = ''
+
+  try {
+    const planned = await $fetch<RequiredPaymentResponse>('/api/debt/required-payment', {
+      params: {
+        targetMonth: targetMonth.value,
+        strategy: strategy.value,
+      },
+    })
+
+    requiredPayment.value = planned
+    monthlyPayment.value = clampPayment(planned.requiredMonthlyPayment)
+  } catch (error: unknown) {
+    requiredPayment.value = null
+    const e = error as { data?: { statusMessage?: string } }
+    plannerError.value = e?.data?.statusMessage ?? 'Failed to calculate payment for target month.'
+  } finally {
+    plannerLoading.value = false
   }
 }
 
@@ -300,14 +422,23 @@ async function runSimulation() {
   }
 }
 
-watch([strategy, monthlyPayment], () => {
+watch(monthlyPayment, () => {
   if (!simulationReady.value) return
-  if (debounceHandle) {
-    clearTimeout(debounceHandle)
+  scheduleSimulation()
+})
+
+watch(strategy, () => {
+  if (!simulationReady.value) return
+  if (simulatorMode.value === 'targetDate') {
+    scheduleRequiredPayment()
+    return
   }
-  debounceHandle = setTimeout(() => {
-    runSimulation()
-  }, 300)
+  scheduleSimulation()
+})
+
+watch([simulatorMode, targetMonth], ([mode]) => {
+  if (!simulationReady.value || mode !== 'targetDate') return
+  scheduleRequiredPayment()
 })
 
 onMounted(() => {
@@ -315,14 +446,17 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (debounceHandle) {
-    clearTimeout(debounceHandle)
+  if (simulationDebounceHandle) {
+    clearTimeout(simulationDebounceHandle)
+  }
+  if (plannerDebounceHandle) {
+    clearTimeout(plannerDebounceHandle)
   }
 })
 </script>
 
 <template>
-  <div class="max-w-6xl mx-auto space-y-6">
+  <div class="bp-page-shell bp-page-shell--wide space-y-6">
     <div class="flex items-center justify-between gap-3">
       <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Debt Command Center</h1>
       <UButton
@@ -425,56 +559,129 @@ onBeforeUnmount(() => {
         <section class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Payoff Simulator</h2>
-            <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-1">
-              <button
-                class="px-3 py-1.5 text-sm rounded-md transition-colors"
-                :class="strategy === 'avalanche'
-                  ? 'bg-primary-500 text-white'
-                  : 'text-gray-600 dark:text-gray-300'"
-                @click="strategy = 'avalanche'"
-              >
-                Avalanche
-              </button>
-              <button
-                class="px-3 py-1.5 text-sm rounded-md transition-colors"
-                :class="strategy === 'snowball'
-                  ? 'bg-primary-500 text-white'
-                  : 'text-gray-600 dark:text-gray-300'"
-                @click="strategy = 'snowball'"
-              >
-                Snowball
-              </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-1">
+                <button
+                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  :class="strategy === 'avalanche'
+                    ? 'bg-primary-500 text-white'
+                    : 'text-gray-600 dark:text-gray-300'"
+                  @click="strategy = 'avalanche'"
+                >
+                  Avalanche
+                </button>
+                <button
+                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  :class="strategy === 'snowball'
+                    ? 'bg-primary-500 text-white'
+                    : 'text-gray-600 dark:text-gray-300'"
+                  @click="strategy = 'snowball'"
+                >
+                  Snowball
+                </button>
+              </div>
+
+              <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-1">
+                <button
+                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  :class="simulatorMode === 'payment'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-gray-600 dark:text-gray-300'"
+                  @click="simulatorMode = 'payment'"
+                >
+                  Payment
+                </button>
+                <button
+                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  :class="simulatorMode === 'targetDate'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-gray-600 dark:text-gray-300'"
+                  @click="simulatorMode = 'targetDate'"
+                >
+                  Goal date
+                </button>
+              </div>
             </div>
           </div>
 
-          <div>
+          <div v-if="simulatorMode === 'payment'" class="space-y-2">
             <div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-300 mb-2">
               <span>Monthly payment</span>
               <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(monthlyPayment) }}</span>
             </div>
-            <input
-              v-model.number="monthlyPayment"
-              type="range"
-              class="w-full"
-              :min="minimumPayment"
-              :max="maximumPayment"
-              step="10"
-            >
             <div class="mt-2 flex items-center gap-2">
               <UInput
-                v-model.number="monthlyPayment"
+                v-model.lazy.number="monthlyPayment"
                 type="number"
                 :min="minimumPayment"
-                :max="maximumPayment"
                 step="10"
                 class="max-w-36"
               />
               <p class="text-xs text-gray-500 dark:text-gray-400">
-                Min {{ formatMoney(minimumPayment) }} • Max {{ formatMoney(maximumPayment) }}
+                Min {{ formatMoney(minimumPayment) }} • no hard max
               </p>
             </div>
           </div>
 
+          <div v-else class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <UPopover>
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  icon="i-heroicons-calendar-days"
+                  class="min-w-44 justify-start"
+                >
+                  {{ formatMonthLabel(targetMonth) }}
+                </UButton>
+                <template #content="{ close }">
+                  <UCalendar
+                    v-model="targetDateValue"
+                    :min-value="minTargetDate"
+                    :max-value="maxTargetDate"
+                    month-controls
+                    year-controls
+                    @update:model-value="close()"
+                  />
+                </template>
+              </UPopover>
+              <UButton
+                size="sm"
+                variant="soft"
+                color="neutral"
+                :loading="plannerLoading"
+                @click="runRequiredPaymentPlanner"
+              >
+                Recalculate
+              </UButton>
+            </div>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              Pick a target debt-free month between {{ formatMonthLabel(earliestTargetMonth) }} and {{ formatMonthLabel(latestTargetMonth) }}.
+            </p>
+            <p v-if="requiredPayment" class="text-sm text-gray-700 dark:text-gray-200">
+              Required monthly payment: <span class="font-semibold">{{ formatMoney(requiredPayment.requiredMonthlyPayment) }}</span>
+              (projects payoff by {{ formatMonthLabel(requiredPayment.projectedPayoffDate) }})
+            </p>
+          </div>
+
+          <div
+            v-if="showAffordabilityWarning"
+            class="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-3 space-y-2"
+          >
+            <p class="text-sm text-amber-900 dark:text-amber-100">
+              This payment is {{ formatMoney(affordabilityGap) }} above your available Pulse after minimum debt payments.
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton size="xs" color="warning" variant="soft" @click="useAffordablePayment">
+                Set to affordable ({{ formatMoney(affordablePayment) }})
+              </UButton>
+              <UButton size="xs" color="neutral" variant="ghost" @click="useMinimumPayment">
+                Back to minimum
+              </UButton>
+            </div>
+          </div>
+
+          <UAlert v-if="plannerError" color="warning" :description="plannerError" />
           <UAlert v-if="simulatorError" color="error" :description="simulatorError" />
 
           <div v-if="selectedSimulation" class="grid gap-3 sm:grid-cols-3">
@@ -518,13 +725,47 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="selectedSimulation?.timeline.length" class="space-y-1 text-xs text-gray-500 dark:text-gray-400 max-h-36 overflow-y-auto border-t border-gray-100 dark:border-gray-800 pt-3">
-            <p
-              v-for="month in selectedSimulation.timeline.slice(0, 12)"
-              :key="month.month"
-            >
-              {{ formatMonthLabel(month.month) }}: {{ formatMoney(month.totalBalance) }} remaining
-            </p>
+          <div v-if="timelinePreview.length" class="border-t border-stone-200/80 dark:border-[#3b2f26] pt-4 space-y-3">
+            <div class="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <p class="text-sm font-semibold text-stone-900 dark:text-amber-50">12-Month Payoff Runway</p>
+                <p class="text-xs text-stone-500 dark:text-amber-200/70">
+                  Balance trend after each monthly payment.
+                </p>
+              </div>
+              <p class="text-xs font-medium text-stone-500 dark:text-amber-200/70">
+                {{ formatMoney(timelinePreview[timelinePreview.length - 1].totalBalance) }} projected after {{ timelinePreview.length }} month{{ timelinePreview.length === 1 ? '' : 's' }}
+              </p>
+            </div>
+
+            <ol class="grid gap-2 sm:grid-cols-2">
+              <li
+                v-for="month in timelinePreview"
+                :key="month.month"
+                class="relative overflow-hidden rounded-xl border border-stone-200/80 dark:border-[#3b2f26] bg-stone-50/80 dark:bg-[#241d18] p-3 transition-colors duration-300 hover:border-[#c9956a]/60"
+              >
+                <span class="absolute inset-y-0 left-0 w-1 bg-[#c9956a]/70" />
+                <div class="pl-2 space-y-2">
+                  <div class="flex items-start justify-between gap-3">
+                    <p class="text-[11px] uppercase tracking-[0.18em] text-stone-500 dark:text-amber-200/70">
+                      {{ formatMonthLabel(month.month) }}
+                    </p>
+                    <p class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      -{{ formatMoney(month.paidThisMonth) }}
+                    </p>
+                  </div>
+                  <p class="text-sm font-semibold text-stone-900 dark:text-amber-50">
+                    {{ formatMoney(month.totalBalance) }} remaining
+                  </p>
+                  <div class="h-1.5 rounded-full bg-stone-200 dark:bg-[#3a3028] overflow-hidden">
+                    <div
+                      class="h-full rounded-full bg-[#a07850] transition-all duration-500"
+                      :style="{ width: `${month.progress}%` }"
+                    />
+                  </div>
+                </div>
+              </li>
+            </ol>
           </div>
 
           <div v-if="simulatorLoading" class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">

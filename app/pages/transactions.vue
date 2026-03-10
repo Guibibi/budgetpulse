@@ -1,139 +1,398 @@
 <template>
-  <div class="max-w-6xl mx-auto p-6 space-y-6">
-    <div class="flex items-center justify-between">
-      <h1 class="text-2xl font-bold">Transactions</h1>
-      <UButton icon="i-heroicons-plus" @click="openAddModal">Add Transaction</UButton>
-    </div>
-
-    <!-- Filters -->
-    <UCard>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <UFormField label="Scope">
-          <USelect
-            v-model="filters.scope"
-            :items="scopeOptions"
-            placeholder="All"
-          />
-        </UFormField>
-
-        <UFormField label="Account">
-          <USelect
-            v-model="filters.accountId"
-            :items="accountFilterOptions"
-            placeholder="All accounts"
-          />
-        </UFormField>
-
-        <UFormField label="Category">
-          <USelect
-            v-model="filters.categoryId"
-            :items="categoryFilterOptions"
-            placeholder="All categories"
-          />
-        </UFormField>
-
-        <UFormField label="Start Date">
-          <UInput v-model="filters.startDate" type="date" />
-        </UFormField>
-
-        <UFormField label="End Date">
-          <UInput v-model="filters.endDate" type="date" />
-        </UFormField>
-
-        <UFormField label="Search" class="sm:col-span-2 lg:col-span-5">
-          <UInput v-model="filters.search" placeholder="Search description..." icon="i-heroicons-magnifying-glass" />
-        </UFormField>
-      </div>
-
-      <div class="flex justify-end mt-3 gap-2">
-        <UButton variant="outline" @click="clearFilters">Clear</UButton>
-        <UButton @click="loadTransactions(1)">Apply</UButton>
-      </div>
-    </UCard>
-
-    <div
-      v-if="categoryBudgetContext"
-      class="rounded-lg border border-primary-200 dark:border-primary-900 bg-primary-50/50 dark:bg-primary-950/20 px-4 py-3"
-    >
-      <p class="text-sm text-primary-900 dark:text-primary-200">
-        {{ categoryBudgetContext.name }}:
-        {{ formatDollars(categoryBudgetContext.spent) }} of {{ formatDollars(categoryBudgetContext.budgetAmount) }}
-        used this month ({{ Math.round(categoryBudgetContext.percentUsed) }}%).
-      </p>
-    </div>
-
-    <!-- Transaction Table -->
-    <UCard>
-      <UTable :data="transactions" :columns="columns" :loading="loading">
-        <template #date-cell="{ row }">
-          <span class="text-sm">{{ formatDate(row.original.date) }}</span>
-        </template>
-        <template #description-cell="{ row }">
-          <div class="flex items-center gap-2">
-            <span>{{ row.original.description }}</span>
-            <UIcon v-if="row.original.simplefinId" name="i-heroicons-cloud" class="text-blue-400 w-3 h-3" title="Synced from bank" />
-            <UBadge v-if="row.original.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
-          </div>
-        </template>
-        <template #amount-cell="{ row }">
-          <span :class="row.original.amount >= 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-red-600 dark:text-red-400 font-medium'">
-            {{ formatDollars(row.original.amount) }}
-          </span>
-        </template>
-        <template #categoryName-cell="{ row }">
-          <span
-            v-if="row.original.categoryName"
-            class="text-sm"
-          >{{ row.original.categoryName }}</span>
-          <UButton
-            v-else
-            size="xs"
-            variant="soft"
-            color="neutral"
-            @click="openCategoryModal(row.original)"
-          >
-            Uncategorized
-          </UButton>
-        </template>
-        <template #accountName-cell="{ row }">
-          <div class="text-sm">
-            <p>{{ row.original.accountName }}</p>
-            <p v-if="row.original.accountOwnerName && !row.original.isOwnAccount" class="text-xs text-gray-500">
-              Owner: {{ row.original.accountOwnerName }}
+  <div class="tx-page">
+    <div class="tx-ledger-shell">
+      <section class="tx-main">
+        <header class="tx-headline">
+          <div>
+            <p class="tx-kicker">Ledger</p>
+            <h1 class="tx-month-title">{{ activeMonthLabel }}</h1>
+            <p class="tx-subtitle">
+              Review activity quickly, stay aware of your flow, and keep categorization lightweight.
             </p>
           </div>
-        </template>
-        <template #splitType-cell="{ row }">
-          <div v-if="row.original.isSharedAccount && row.original.amount < 0" class="flex items-center gap-2">
-            <HouseholdSplit
-              :transaction-id="row.original.id"
-              :current-split-type="row.original.splitType"
-              :amount="row.original.amount"
-              @update:split-type="updateTransactionSplit(row.original, $event)"
-            />
-          </div>
-          <span v-else class="text-xs text-gray-400">—</span>
-        </template>
-        <template #assignedToName-cell="{ row }">
-          <span class="text-sm">{{ row.original.assignedToName ?? '—' }}</span>
-        </template>
-        <template #actions-cell="{ row }">
-          <div class="flex gap-2">
-            <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openEditModal(row.original)">
-              Edit
+          <div class="tx-headline-actions">
+            <p class="tx-range-pill">Showing {{ shownRangeLabel }}</p>
+            <UButton color="neutral" variant="outline" icon="i-heroicons-arrow-path" @click="loadTransactions(1)">
+              Refresh
             </UButton>
-            <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="confirmDelete(row.original)">
-              Delete
+            <UButton icon="i-heroicons-plus" @click="openAddModal">
+              Add transaction
             </UButton>
           </div>
-        </template>
-      </UTable>
+        </header>
 
-      <!-- Pagination -->
-      <div v-if="totalPages > 1" class="flex justify-center mt-4">
-        <UPagination v-model:page="currentPage" :total="total" :items-per-page="limit" />
-      </div>
-    </UCard>
+        <UCard class="bp-surface-panel bp-accent-rail tx-toolbar-panel">
+          <div class="tx-toolbar-main">
+            <UInput
+              v-model="filters.search"
+              class="tx-search-input"
+              placeholder="Search merchant, note, or amount..."
+              icon="i-heroicons-magnifying-glass"
+              @keyup.enter="loadTransactions(1)"
+            />
+            <div class="tx-toolbar-actions">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                :icon="showAdvancedFilters ? 'i-heroicons-funnel-solid' : 'i-heroicons-funnel'"
+                @click="showAdvancedFilters = !showAdvancedFilters"
+              >
+                {{ advancedFilterLabel }}
+              </UButton>
+              <UButton variant="outline" @click="clearFilters">Clear</UButton>
+              <UButton @click="loadTransactions(1)">Apply</UButton>
+            </div>
+          </div>
+
+          <div class="tx-toolbar-secondary">
+            <div v-if="hasSharedContext" class="tx-scope-group">
+              <p class="tx-mini-label">Scope</p>
+              <div class="tx-scope-pills">
+                <UButton
+                  v-for="scope in scopeOptions"
+                  :key="scope.value"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  class="tx-scope-pill"
+                  :data-active="filters.scope === scope.value"
+                  @click="filters.scope = scope.value"
+                >
+                  {{ scope.label }}
+                </UButton>
+              </div>
+            </div>
+
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :icon="showPending ? 'i-heroicons-eye' : 'i-heroicons-eye-slash'"
+              class="tx-pending-toggle"
+              @click="showPending = !showPending"
+            >
+              {{ showPending ? `Pending shown (${pendingCount})` : `Pending hidden (${pendingCount})` }}
+            </UButton>
+
+            <p class="tx-range-label">Rows {{ displayedTransactions.length }}</p>
+          </div>
+
+          <div class="tx-advanced" :data-open="showAdvancedFilters">
+            <div class="tx-advanced-inner grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2 xl:grid-cols-4">
+              <UFormField label="Account">
+                <USelect
+                  v-model="filters.accountId"
+                  :items="accountFilterOptions"
+                  placeholder="All accounts"
+                />
+              </UFormField>
+
+              <UFormField label="Category">
+                <USelect
+                  v-model="filters.categoryId"
+                  :items="categoryFilterOptions"
+                  placeholder="All categories"
+                />
+              </UFormField>
+
+              <UFormField label="Start Date">
+                <UPopover>
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-heroicons-calendar-days"
+                    class="w-full justify-start"
+                  >
+                    {{ formatFilterDateLabel(filters.startDate, 'Any start date') }}
+                  </UButton>
+                  <template #content="{ close }">
+                    <UCalendar
+                      v-model="startDateValue"
+                      month-controls
+                      year-controls
+                      @update:model-value="close()"
+                    />
+                  </template>
+                </UPopover>
+              </UFormField>
+
+              <UFormField label="End Date">
+                <UPopover>
+                  <UButton
+                    type="button"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-heroicons-calendar-days"
+                    class="w-full justify-start"
+                  >
+                    {{ formatFilterDateLabel(filters.endDate, 'Any end date') }}
+                  </UButton>
+                  <template #content="{ close }">
+                    <UCalendar
+                      v-model="endDateValue"
+                      month-controls
+                      year-controls
+                      @update:model-value="close()"
+                    />
+                  </template>
+                </UPopover>
+              </UFormField>
+            </div>
+          </div>
+        </UCard>
+
+        <div
+          v-if="categoryBudgetContext"
+          class="bp-accent-notice rounded-xl px-4 py-3"
+        >
+          <p class="text-sm text-primary-100/90">
+            {{ categoryBudgetContext.name }}:
+            {{ formatDollars(categoryBudgetContext.spent) }} of {{ formatDollars(categoryBudgetContext.budgetAmount) }}
+            used this month ({{ Math.round(categoryBudgetContext.percentUsed) }}%).
+          </p>
+        </div>
+
+        <UCard class="bp-surface-panel bp-accent-rail tx-list-panel">
+          <div class="tx-summary-strip">
+            <div class="tx-summary-item">
+              <p class="tx-summary-label">Money out</p>
+              <p class="tx-summary-value text-rose-300">{{ formatDollars(pageOutflowTotal) }}</p>
+            </div>
+            <div class="tx-summary-item">
+              <p class="tx-summary-label">Money in</p>
+              <p class="tx-summary-value text-emerald-300">{{ formatDollars(pageIncomeTotal) }}</p>
+            </div>
+            <div class="tx-summary-item">
+              <p class="tx-summary-label">Net flow</p>
+              <p class="tx-summary-value" :class="amountClass(pageNetTotal)">{{ formatDollars(pageNetTotal) }}</p>
+            </div>
+            <div class="tx-summary-item">
+              <p class="tx-summary-label">Pending</p>
+              <p class="tx-summary-value text-amber-300">{{ pendingCount }}</p>
+            </div>
+          </div>
+
+          <div class="tx-table-wrap hidden lg:block">
+            <UTable
+              v-model:column-pinning="columnPinning"
+              :data="displayedTransactions"
+              :columns="columns"
+              :on-contextmenu="openRowContextMenu"
+              :loading="loading"
+              sticky="header"
+            >
+              <template #date-cell="{ row }">
+                <span class="text-[0.79rem] text-gray-300">{{ formatDate(row.original.date) }}</span>
+              </template>
+              <template #description-cell="{ row }">
+                <div class="tx-description-cell">
+                  <span class="truncate text-[0.88rem] font-medium text-gray-100" :title="row.original.description">
+                    {{ row.original.description }}
+                  </span>
+                  <div class="tx-description-meta">
+                    <span v-if="row.original.simplefinId" class="tx-source-pill">
+                      <UIcon name="i-heroicons-cloud" class="h-3 w-3" />
+                      Synced
+                    </span>
+                    <UBadge v-if="row.original.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
+                  </div>
+                </div>
+              </template>
+              <template #amount-cell="{ row }">
+                <span class="text-[0.9rem] font-semibold tabular-nums" :class="amountClass(row.original.amount)">
+                  {{ formatDollars(row.original.amount) }}
+                </span>
+              </template>
+              <template #categoryName-cell="{ row }">
+                <span
+                  v-if="row.original.categoryName"
+                  class="truncate text-[0.82rem] text-gray-200"
+                  :title="row.original.categoryName"
+                >{{ row.original.categoryName }}</span>
+                <UButton
+                  v-else
+                  size="xs"
+                  variant="soft"
+                  color="neutral"
+                  icon="i-heroicons-tag"
+                  @click="openCategoryModal(row.original)"
+                >
+                  Set category
+                </UButton>
+              </template>
+              <template #accountName-cell="{ row }">
+                <div class="text-[0.82rem]">
+                  <p class="truncate text-gray-200" :title="row.original.accountName ?? 'Unknown account'">
+                    {{ row.original.accountName ?? 'Unknown account' }}
+                  </p>
+                  <p v-if="row.original.accountOwnerName && !row.original.isOwnAccount" class="text-[0.7rem] text-gray-500">
+                    Owner: {{ row.original.accountOwnerName }}
+                  </p>
+                </div>
+              </template>
+              <template #responsibility-cell="{ row }">
+                <div v-if="row.original.isSharedAccount && row.original.amount < 0" class="tx-responsibility-cell">
+                  <HouseholdSplit
+                    :transaction-id="row.original.id"
+                    :current-split-type="row.original.splitType"
+                    :amount="row.original.amount"
+                    @update:split-type="updateTransactionSplit(row.original, $event)"
+                  />
+                  <p class="tx-responsibility-note">
+                    {{ responsibilityDetail(row.original) }}
+                  </p>
+                </div>
+                <span v-else class="text-[0.76rem] text-gray-500">Personal</span>
+              </template>
+              <template #empty>
+                <div class="py-10 text-center">
+                  <p class="text-sm text-gray-400">No transactions match these filters. Try widening dates or clearing a filter.</p>
+                </div>
+              </template>
+            </UTable>
+            <p class="tx-context-hint">Right-click a row for edit and delete.</p>
+          </div>
+
+          <div class="space-y-3 lg:hidden">
+            <template v-if="loading">
+              <div v-for="item in 6" :key="item" class="h-28 animate-pulse rounded-xl bg-gray-800/80" />
+            </template>
+
+            <template v-else-if="hasTransactions">
+              <article
+                v-for="tx in displayedTransactions"
+                :key="tx.id"
+                class="bp-soft-card tx-mobile-card"
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="truncate font-medium text-gray-100" :title="tx.description">{{ tx.description }}</p>
+                    <div class="mt-1 flex flex-wrap items-center gap-2">
+                      <UBadge :color="tx.amount >= 0 ? 'success' : 'warning'" size="xs" variant="soft">
+                        {{ tx.amount >= 0 ? 'Inflow' : 'Outflow' }}
+                      </UBadge>
+                      <UBadge v-if="tx.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
+                      <UIcon v-if="tx.simplefinId" name="i-heroicons-cloud" class="h-3.5 w-3.5 text-primary-300" title="Synced from bank" />
+                    </div>
+                  </div>
+                  <p class="font-semibold tabular-nums" :class="amountClass(tx.amount)">
+                    {{ formatDollars(tx.amount) }}
+                  </p>
+                </div>
+
+                <dl class="mt-3 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <dt class="text-gray-500">Date</dt>
+                    <dd class="mt-1 text-gray-200">{{ formatDate(tx.date) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-gray-500">Category</dt>
+                    <dd class="mt-1 text-gray-200">{{ tx.categoryName ?? 'Uncategorized' }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-gray-500">Account</dt>
+                    <dd class="mt-1 text-gray-200">{{ tx.accountName ?? 'Unknown account' }}</dd>
+                  </div>
+                  <div v-if="hasSharedContext">
+                    <dt class="text-gray-500">Responsibility</dt>
+                    <dd class="mt-1 text-gray-200">{{ responsibilityLabel(tx) }}</dd>
+                  </div>
+                </dl>
+
+                <div
+                  v-if="hasSharedContext && tx.isSharedAccount && tx.amount < 0"
+                  class="mt-3 rounded-lg border border-primary-900/60 bg-primary-950/20 p-2.5"
+                >
+                  <p class="mb-2 text-xs uppercase tracking-[0.12em] text-primary-300">Responsibility</p>
+                  <div class="flex items-center justify-between gap-2">
+                    <HouseholdSplit
+                      :transaction-id="tx.id"
+                      :current-split-type="tx.splitType"
+                      :amount="tx.amount"
+                      @update:split-type="updateTransactionSplit(tx, $event)"
+                    />
+                    <p class="text-[0.74rem] text-gray-300">{{ responsibilityDetail(tx) }}</p>
+                  </div>
+                </div>
+
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <UButton
+                    v-if="!tx.categoryName"
+                    size="xs"
+                    variant="soft"
+                    color="neutral"
+                    icon="i-heroicons-tag"
+                    @click="openCategoryModal(tx)"
+                  >
+                    Categorize
+                  </UButton>
+                  <UButton size="xs" color="neutral" variant="soft" icon="i-heroicons-pencil-square" @click="openEditModal(tx)">
+                    Edit
+                  </UButton>
+                  <UButton size="xs" color="error" variant="soft" icon="i-heroicons-trash" @click="confirmDelete(tx)">
+                    Delete
+                  </UButton>
+                </div>
+              </article>
+            </template>
+
+            <div v-else class="rounded-xl border border-dashed border-gray-700 px-4 py-8 text-center text-sm text-gray-400">
+              No transactions match these filters.
+            </div>
+          </div>
+
+          <div v-if="totalPages > 1" class="mt-5 flex justify-center">
+            <UPagination v-model:page="currentPage" :total="total" :items-per-page="limit" />
+          </div>
+        </UCard>
+      </section>
+
+      <aside class="tx-rail hidden xl:flex">
+        <section class="tx-rail-panel tx-rail-panel-review">
+          <p class="tx-rail-overline">Review queue</p>
+          <p class="tx-rail-big">{{ pendingCount }}</p>
+          <p class="tx-rail-copy">
+            {{ pendingCount === 1 ? 'transaction needs a category.' : 'transactions need categories.' }}
+          </p>
+        </section>
+
+        <section class="tx-rail-panel">
+          <div class="tx-rail-heading">
+            <p class="tx-rail-overline">{{ activeMonthLabel }}</p>
+            <h2 class="tx-rail-title">Month summary</h2>
+          </div>
+
+          <dl class="tx-rail-stats">
+            <div class="tx-rail-stat">
+              <dt>Income</dt>
+              <dd class="text-emerald-300">{{ formatDollars(pageIncomeTotal) }}</dd>
+            </div>
+            <div class="tx-rail-stat">
+              <dt>Expenses</dt>
+              <dd class="text-rose-300">{{ formatDollars(pageOutflowTotal) }}</dd>
+            </div>
+            <div class="tx-rail-stat">
+              <dt>Net flow</dt>
+              <dd :class="amountClass(pageNetTotal)">{{ formatDollars(pageNetTotal) }}</dd>
+            </div>
+          </dl>
+
+          <div class="tx-rail-divider" />
+
+          <p class="tx-rail-overline">Top spending categories</p>
+          <ul class="tx-rail-categories">
+            <li v-for="item in expenseBreakdown" :key="item.label" class="tx-rail-category-item">
+              <span class="truncate" :title="item.label">{{ item.label }}</span>
+              <span class="tabular-nums text-rose-300">{{ formatDollars(item.amount) }}</span>
+            </li>
+            <li v-if="expenseBreakdown.length === 0" class="tx-rail-empty">
+              No outflow in this view.
+            </li>
+          </ul>
+        </section>
+      </aside>
+    </div>
 
     <!-- Add / Edit Transaction Modal -->
     <UModal v-model:open="showModal" :title="editingTransaction ? 'Edit Transaction' : 'Add Transaction'" class="bp-modal-form">
@@ -182,10 +441,29 @@
         </div>
       </template>
     </UModal>
+
+    <div
+      v-if="contextMenuOpen && contextMenuTransaction"
+      ref="contextMenuRef"
+      class="tx-context-menu hidden lg:block"
+      :style="{ left: `${contextMenuX}px`, top: `${contextMenuY}px` }"
+      @contextmenu.prevent
+    >
+      <button type="button" class="tx-context-item" @click="openEditFromContextMenu">
+        <UIcon name="i-heroicons-pencil-square" class="h-4 w-4" />
+        Edit transaction
+      </button>
+      <button type="button" class="tx-context-item tx-context-item-danger" @click="openDeleteFromContextMenu">
+        <UIcon name="i-heroicons-trash" class="h-4 w-4" />
+        Delete transaction
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { parseDate, type DateValue } from '@internationalized/date'
+import { onClickOutside, useEventListener } from '@vueuse/core'
 import { buildGroupedLeafCategoryItems } from '../utils/categories'
 
 definePageMeta({ middleware: 'auth' })
@@ -193,6 +471,8 @@ definePageMeta({ middleware: 'auth' })
 const toast = useToast()
 const route = useRoute()
 const SELECT_CATEGORY_VALUE = '__select_category__'
+const ALL_ACCOUNTS_VALUE = '__all_accounts__'
+const ALL_CATEGORIES_VALUE = '__all_categories__'
 
 interface Transaction {
   id: string
@@ -245,26 +525,157 @@ const total = ref(0)
 const currentPage = ref(1)
 const limit = 50
 const totalPages = computed(() => Math.ceil(total.value / limit))
+const showAdvancedFilters = ref(false)
+const showPending = ref(true)
+const displayedTransactions = computed(() =>
+  showPending.value
+    ? transactions.value
+    : transactions.value.filter(tx => !tx.isPending),
+)
+const pendingCount = computed(() => transactions.value.filter(tx => tx.isPending).length)
+const hasTransactions = computed(() => displayedTransactions.value.length > 0)
+const pageOutflowTotal = computed(() =>
+  Math.abs(
+    displayedTransactions.value.reduce((sum, tx) => {
+      if (tx.amount < 0) return sum + tx.amount
+      return sum
+    }, 0),
+  ),
+)
+const pageIncomeTotal = computed(() =>
+  displayedTransactions.value.reduce((sum, tx) => {
+    if (tx.amount > 0) return sum + tx.amount
+    return sum
+  }, 0),
+)
+const pageNetTotal = computed(() => displayedTransactions.value.reduce((sum, tx) => sum + tx.amount, 0))
+const shownRangeLabel = computed(() => {
+  if (total.value === 0 || transactions.value.length === 0) return '0 of 0'
+
+  const start = (currentPage.value - 1) * limit + 1
+  const end = Math.min(start + transactions.value.length - 1, total.value)
+  return `${start}-${end} of ${total.value}`
+})
+
+const activeMonthLabel = computed(() => {
+  const sourceDate = filters.value.startDate || displayedTransactions.value[0]?.date || new Date().toISOString().slice(0, 10)
+  const safeDate = sourceDate.includes('T') ? sourceDate : `${sourceDate}T00:00:00`
+  const parsedDate = new Date(safeDate)
+  if (Number.isNaN(parsedDate.getTime())) {
+    return new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+  }
+
+  return parsedDate.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+})
+
+const expenseBreakdown = computed(() => {
+  const grouped = new Map<string, number>()
+  for (const transaction of displayedTransactions.value) {
+    if (transaction.amount >= 0) continue
+    const key = transaction.categoryName || 'Uncategorized'
+    grouped.set(key, (grouped.get(key) ?? 0) + Math.abs(transaction.amount))
+  }
+
+  return [...grouped.entries()]
+    .map(([label, amount]) => ({ label, amount }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 9)
+})
+
+const columnPinning = ref<{ left?: string[]; right?: string[] }>({ right: ['amount'] })
 
 const filters = ref({
   scope: 'all',
-  accountId: '',
-  categoryId: '',
+  accountId: ALL_ACCOUNTS_VALUE,
+  categoryId: ALL_CATEGORIES_VALUE,
   startDate: '',
   endDate: '',
   search: '',
 })
+const hasSharedContext = computed(() =>
+  accounts.value.some(account => account.visibility === 'shared' || account.visibility === 'balance_only'),
+)
 
-const columns = [
-  { accessorKey: 'date', header: 'Date' },
-  { accessorKey: 'description', header: 'Description' },
-  { accessorKey: 'categoryName', header: 'Category' },
-  { accessorKey: 'accountName', header: 'Account' },
-  { accessorKey: 'splitType', header: 'Split' },
-  { accessorKey: 'assignedToName', header: 'Assigned' },
-  { accessorKey: 'amount', header: 'Amount' },
-  { id: 'actions', header: '' },
-]
+const advancedFilterCount = computed(() => {
+  let count = 0
+  if (filters.value.accountId !== ALL_ACCOUNTS_VALUE) count += 1
+  if (filters.value.categoryId !== ALL_CATEGORIES_VALUE) count += 1
+  if (filters.value.startDate) count += 1
+  if (filters.value.endDate) count += 1
+  return count
+})
+const advancedFilterLabel = computed(() => {
+  if (showAdvancedFilters.value) return 'Hide filters'
+  return advancedFilterCount.value > 0 ? `More filters (${advancedFilterCount.value})` : 'More filters'
+})
+
+const columns = computed(() => {
+  const items: Array<Record<string, any>> = [
+    {
+      accessorKey: 'date',
+      header: 'Date',
+      meta: {
+        class: {
+          th: 'min-w-[6.7rem]',
+        },
+      },
+    },
+    {
+      accessorKey: 'description',
+      header: 'Description',
+      meta: {
+        class: {
+          th: 'min-w-[18rem]',
+        },
+      },
+    },
+    {
+      accessorKey: 'categoryName',
+      header: 'Category',
+      meta: {
+        class: {
+          th: 'min-w-[9rem]',
+        },
+      },
+    },
+    {
+      accessorKey: 'accountName',
+      header: 'Account',
+      meta: {
+        class: {
+          th: 'min-w-[11.5rem]',
+        },
+      },
+    },
+  ]
+
+  if (hasSharedContext.value) {
+    items.push({
+      id: 'responsibility',
+      header: 'Responsibility',
+      meta: {
+        class: {
+          th: 'min-w-[11rem]',
+        },
+      },
+    })
+  }
+
+  items.push(
+    {
+      accessorKey: 'amount',
+      header: 'Amount',
+      meta: {
+        class: {
+          th: 'min-w-[7.8rem] text-right',
+          td: 'text-right',
+        },
+      },
+    },
+  )
+
+  return items
+})
 
 const scopeOptions = [
   { label: 'All', value: 'all' },
@@ -273,13 +684,13 @@ const scopeOptions = [
 ]
 
 const accountFilterOptions = computed(() => [
-  { label: 'All accounts', value: '' },
+  { label: 'All accounts', value: ALL_ACCOUNTS_VALUE },
   ...accounts.value.map((a) => ({ label: a.name, value: a.id })),
 ])
 
 const categoryFilterOptions = computed(() => [
   [
-    { label: 'All categories', value: '' },
+    { label: 'All categories', value: ALL_CATEGORIES_VALUE },
     { label: 'Uncategorized', value: 'uncategorized' },
   ],
   ...buildGroupedLeafCategoryItems(categories.value),
@@ -310,6 +721,11 @@ const showDeleteModal = ref(false)
 const deletingTransaction = ref<Transaction | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
+const contextMenuOpen = ref(false)
+const contextMenuX = ref(0)
+const contextMenuY = ref(0)
+const contextMenuTransaction = ref<Transaction | null>(null)
+const contextMenuRef = ref<HTMLElement | null>(null)
 
 function formatDollars(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
@@ -318,6 +734,104 @@ function formatDollars(value: number): string {
 function formatDate(dateStr: string): string {
   const d = new Date(dateStr + 'T00:00:00')
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function amountClass(amount: number): string {
+  return amount >= 0 ? 'text-emerald-300' : 'text-rose-300'
+}
+
+function splitLabel(splitType: Transaction['splitType']): string {
+  switch (splitType ?? 'equal') {
+    case 'custom':
+      return 'Custom'
+    case 'mine':
+      return 'Mine'
+    case 'theirs':
+      return 'Theirs'
+    default:
+      return '50/50'
+  }
+}
+
+function responsibilityLabel(tx: Transaction): string {
+  if (!(tx.isSharedAccount && tx.amount < 0)) return 'Personal'
+  return splitLabel(tx.splitType)
+}
+
+function responsibilityDetail(tx: Transaction): string {
+  const splitType = tx.splitType ?? 'equal'
+  if (splitType === 'mine' || splitType === 'theirs') {
+    return tx.assignedToName ? `Assigned to ${tx.assignedToName}` : 'Assigned manually'
+  }
+  if (splitType === 'custom') return 'Uses household custom split'
+  return 'Shared evenly'
+}
+
+function closeRowContextMenu() {
+  contextMenuOpen.value = false
+  contextMenuTransaction.value = null
+}
+
+function openRowContextMenu(event: Event, row: { original: Transaction }) {
+  const mouseEvent = event as MouseEvent
+  mouseEvent.preventDefault()
+
+  const width = 196
+  const height = 96
+  const padding = 10
+  const maxX = window.innerWidth - width - padding
+  const maxY = window.innerHeight - height - padding
+
+  contextMenuTransaction.value = row.original
+  contextMenuX.value = Math.max(padding, Math.min(mouseEvent.clientX, maxX))
+  contextMenuY.value = Math.max(padding, Math.min(mouseEvent.clientY, maxY))
+  contextMenuOpen.value = true
+}
+
+function openEditFromContextMenu() {
+  if (!contextMenuTransaction.value) return
+  const tx = contextMenuTransaction.value
+  closeRowContextMenu()
+  openEditModal(tx)
+}
+
+function openDeleteFromContextMenu() {
+  if (!contextMenuTransaction.value) return
+  const tx = contextMenuTransaction.value
+  closeRowContextMenu()
+  confirmDelete(tx)
+}
+
+function toDateValue(value: string): DateValue | undefined {
+  if (!value) return undefined
+
+  try {
+    return parseDate(value)
+  } catch {
+    return undefined
+  }
+}
+
+const startDateValue = computed<DateValue | undefined>({
+  get: () => toDateValue(filters.value.startDate),
+  set: (value) => {
+    filters.value.startDate = value ? value.toString() : ''
+  },
+})
+
+const endDateValue = computed<DateValue | undefined>({
+  get: () => toDateValue(filters.value.endDate),
+  set: (value) => {
+    filters.value.endDate = value ? value.toString() : ''
+  },
+})
+
+function formatFilterDateLabel(value: string, fallback: string): string {
+  if (!value) return fallback
+  const safeValue = value.includes('T') ? value : `${value}T00:00:00`
+  const date = new Date(safeValue)
+  if (Number.isNaN(date.getTime())) return fallback
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 function transactionToForm(tx: Transaction) {
@@ -331,13 +845,20 @@ function transactionToForm(tx: Transaction) {
 }
 
 function clearFilters() {
-  filters.value = { scope: 'all', accountId: '', categoryId: '', startDate: '', endDate: '', search: '' }
+  filters.value = {
+    scope: 'all',
+    accountId: ALL_ACCOUNTS_VALUE,
+    categoryId: ALL_CATEGORIES_VALUE,
+    startDate: '',
+    endDate: '',
+    search: '',
+  }
   categoryBudgetContext.value = null
   loadTransactions(1)
 }
 
 async function loadCategoryBudgetContext() {
-  if (!filters.value.categoryId || filters.value.categoryId === 'uncategorized') {
+  if (filters.value.categoryId === ALL_CATEGORIES_VALUE || filters.value.categoryId === 'uncategorized') {
     categoryBudgetContext.value = null
     return
   }
@@ -363,8 +884,8 @@ async function loadTransactions(page = currentPage.value) {
   try {
     const params: Record<string, string | number> = { page, limit }
     if (filters.value.scope) params.scope = filters.value.scope
-    if (filters.value.accountId) params.accountId = filters.value.accountId
-    if (filters.value.categoryId) params.categoryId = filters.value.categoryId
+    if (filters.value.accountId !== ALL_ACCOUNTS_VALUE) params.accountId = filters.value.accountId
+    if (filters.value.categoryId !== ALL_CATEGORIES_VALUE) params.categoryId = filters.value.categoryId
     if (filters.value.startDate) params.startDate = filters.value.startDate
     if (filters.value.endDate) params.endDate = filters.value.endDate
     if (filters.value.search) params.search = filters.value.search
@@ -563,21 +1084,52 @@ async function deleteTransaction() {
 watch(currentPage, (page) => loadTransactions(page))
 
 watch(
+  () => accounts.value,
+  (rows) => {
+    const containsShared = rows.some(
+      account => account.visibility === 'shared' || account.visibility === 'balance_only',
+    )
+    if (!containsShared && filters.value.scope !== 'all') {
+      filters.value.scope = 'all'
+      loadTransactions(1)
+    }
+  },
+)
+
+watch(
   () => filters.value.categoryId,
   () => {
     loadCategoryBudgetContext()
   },
 )
 
+onClickOutside(contextMenuRef, () => {
+  closeRowContextMenu()
+})
+
+if (import.meta.client) {
+  useEventListener(window, 'keydown', (event) => {
+    if (event.key === 'Escape') closeRowContextMenu()
+  })
+
+  useEventListener(window, 'resize', () => {
+    closeRowContextMenu()
+  })
+
+  useEventListener(window, 'scroll', () => {
+    closeRowContextMenu()
+  }, { passive: true })
+}
+
 onMounted(() => {
   if (typeof route.query.scope === 'string' && ['all', 'shared', 'personal'].includes(route.query.scope)) {
     filters.value.scope = route.query.scope
   }
   if (typeof route.query.accountId === 'string') {
-    filters.value.accountId = route.query.accountId
+    filters.value.accountId = route.query.accountId || ALL_ACCOUNTS_VALUE
   }
   if (typeof route.query.categoryId === 'string') {
-    filters.value.categoryId = route.query.categoryId
+    filters.value.categoryId = route.query.categoryId || ALL_CATEGORIES_VALUE
   }
   if (typeof route.query.startDate === 'string') {
     filters.value.startDate = route.query.startDate
@@ -595,3 +1147,491 @@ onMounted(() => {
   loadCategoryBudgetContext()
 })
 </script>
+
+<style scoped>
+.tx-page {
+  width: 100%;
+  padding: clamp(0.8rem, 2vw, 1.4rem) clamp(0.6rem, 1.8vw, 1.1rem) 1.75rem;
+}
+
+.tx-ledger-shell {
+  display: grid;
+  gap: clamp(0.85rem, 1.4vw, 1.2rem);
+  align-items: start;
+}
+
+.tx-main {
+  display: grid;
+  gap: clamp(0.7rem, 1.4vw, 1rem);
+  min-width: 0;
+}
+
+.tx-headline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: clamp(0.2rem, 0.6vw, 0.35rem) 0.15rem;
+}
+
+.tx-kicker {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 84%, var(--color-primary-200));
+}
+
+.tx-month-title {
+  margin-top: 0.12rem;
+  font-size: clamp(1.6rem, 2.3vw, 2.1rem);
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  color: var(--color-gray-100);
+}
+
+.tx-subtitle {
+  margin-top: 0.22rem;
+  max-width: 44rem;
+  font-size: 0.85rem;
+  color: var(--color-gray-400);
+}
+
+.tx-headline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.tx-range-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-gray-400);
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 90%, var(--color-primary-900) 8%);
+  padding: 0.38rem 0.62rem;
+}
+
+.tx-toolbar-panel {
+  position: relative;
+  overflow: hidden;
+}
+
+.tx-toolbar-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    120deg,
+    color-mix(in oklch, var(--color-primary-500) 7%, transparent),
+    transparent 38%,
+    color-mix(in oklch, var(--color-primary-400) 10%, transparent)
+  );
+  opacity: 0.5;
+}
+
+.tx-toolbar-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.tx-search-input {
+  flex: 1;
+  min-width: min(36rem, 100%);
+}
+
+.tx-search-input :deep(input) {
+  font-size: 0.92rem;
+}
+
+.tx-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  justify-content: flex-end;
+}
+
+.tx-toolbar-secondary {
+  margin-top: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  align-items: center;
+}
+
+.tx-scope-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.tx-mini-label {
+  font-size: 0.69rem;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-300) 84%, var(--color-primary-200));
+}
+
+.tx-scope-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 13%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 90%, var(--color-primary-900) 7%);
+  padding: 0.2rem;
+}
+
+.tx-scope-pill {
+  border-radius: 999px;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.tx-scope-pill[data-active='true'] {
+  background: color-mix(in oklch, var(--color-primary-500) 38%, var(--color-gray-900));
+  color: color-mix(in oklch, var(--color-gray-100) 95%, var(--color-primary-100));
+}
+
+.tx-pending-toggle {
+  border: 1px solid color-mix(in oklch, var(--color-amber-300) 30%, transparent);
+  background: color-mix(in oklch, var(--color-amber-900) 20%, var(--color-gray-900));
+}
+
+.tx-range-label {
+  margin-left: auto;
+  font-size: 0.71rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-gray-500);
+}
+
+.tx-advanced {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tx-advanced[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.tx-advanced-inner {
+  overflow: hidden;
+}
+
+.tx-list-panel {
+  overflow: hidden;
+}
+
+.tx-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.4rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.tx-summary-item {
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 13%, transparent);
+  border-radius: 0.62rem;
+  background: color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-700) 10%);
+  padding: 0.5rem 0.6rem;
+}
+
+.tx-summary-label {
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-gray-400);
+}
+
+.tx-summary-value {
+  margin-top: 0.12rem;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.tx-table-wrap :deep([data-slot='root']) {
+  border-radius: 0.9rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background:
+    linear-gradient(
+      176deg,
+      color-mix(in oklch, var(--color-gray-950) 86%, black),
+      color-mix(in oklch, var(--color-gray-900) 85%, var(--color-primary-900) 10%)
+    );
+}
+
+.tx-table-wrap :deep([data-slot='thead']) {
+  background: color-mix(in oklch, var(--color-gray-900) 88%, var(--color-primary-800) 7%);
+  backdrop-filter: blur(8px);
+}
+
+.tx-table-wrap :deep([data-slot='th']) {
+  border-bottom: 1px solid color-mix(in oklch, var(--color-gray-300) 13%, transparent);
+  color: var(--color-gray-300);
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.tx-table-wrap :deep([data-slot='td']) {
+  border-bottom: 1px solid color-mix(in oklch, var(--color-gray-300) 10%, transparent);
+  padding-block: 0.5rem;
+}
+
+.tx-table-wrap :deep([data-slot='th']),
+.tx-table-wrap :deep([data-slot='td']) {
+  padding-inline: 0.6rem;
+}
+
+.tx-description-cell {
+  min-width: 0;
+}
+
+.tx-description-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  margin-top: 0.22rem;
+}
+
+.tx-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-primary-400) 38%, transparent);
+  background: color-mix(in oklch, var(--color-primary-900) 32%, transparent);
+  color: color-mix(in oklch, var(--color-primary-200) 82%, var(--color-gray-200));
+  font-size: 0.58rem;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  padding: 0.14rem 0.32rem;
+}
+
+.tx-responsibility-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.tx-responsibility-note {
+  font-size: 0.68rem;
+  color: var(--color-gray-500);
+  line-height: 1.25;
+}
+
+.tx-context-hint {
+  margin-top: 0.5rem;
+  font-size: 0.67rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--color-gray-500);
+}
+
+.tx-context-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 12rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in oklch, var(--color-gray-950) 90%, black),
+      color-mix(in oklch, var(--color-gray-900) 88%, var(--color-primary-900) 8%)
+    );
+  box-shadow: 0 20px 44px -26px color-mix(in oklch, black 88%, var(--color-primary-900));
+  padding: 0.28rem;
+}
+
+.tx-context-item {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 0;
+  border-radius: 0.52rem;
+  background: transparent;
+  color: var(--color-gray-200);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.58rem;
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.tx-context-item:hover {
+  background: color-mix(in oklch, var(--color-gray-800) 90%, var(--color-primary-700) 14%);
+}
+
+.tx-context-item-danger {
+  color: color-mix(in oklch, var(--color-rose-300) 85%, var(--color-gray-200));
+}
+
+.tx-context-item-danger:hover {
+  background: color-mix(in oklch, var(--color-rose-900) 30%, var(--color-gray-900));
+}
+
+.tx-table-wrap :deep([data-slot='tbody'] > [data-slot='tr']:hover > [data-slot='td']) {
+  background: color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-700) 9%);
+}
+
+.tx-table-wrap :deep([data-slot='th'][data-pinned='right']),
+.tx-table-wrap :deep([data-slot='td'][data-pinned='right']) {
+  background: color-mix(in oklch, var(--color-gray-900) 82%, var(--color-primary-800) 10%);
+  box-shadow: -1px 0 0 color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+}
+
+.tx-mobile-card {
+  border-color: color-mix(in oklch, var(--color-gray-300) 15%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-800) 7%);
+}
+
+.tx-rail {
+  position: sticky;
+  top: 0.75rem;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.tx-rail-panel {
+  border-radius: 0.72rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background:
+    linear-gradient(
+      165deg,
+      color-mix(in oklch, var(--color-gray-950) 90%, black),
+      color-mix(in oklch, var(--color-gray-900) 85%, var(--color-primary-800) 7%)
+    );
+  padding: 0.75rem;
+}
+
+.tx-rail-panel-review {
+  border-left: 2px solid color-mix(in oklch, var(--color-primary-500) 74%, var(--color-gray-300));
+}
+
+.tx-rail-overline {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--color-gray-500);
+}
+
+.tx-rail-big {
+  margin-top: 0.34rem;
+  font-size: 1.45rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  font-weight: 680;
+  color: var(--color-gray-100);
+}
+
+.tx-rail-copy {
+  margin-top: 0.38rem;
+  font-size: 0.74rem;
+  color: var(--color-gray-400);
+  line-height: 1.35;
+}
+
+.tx-rail-heading {
+  margin-bottom: 0.55rem;
+}
+
+.tx-rail-title {
+  margin-top: 0.16rem;
+  font-size: 0.93rem;
+  font-weight: 620;
+  color: var(--color-gray-100);
+}
+
+.tx-rail-stats {
+  display: grid;
+  gap: 0.34rem;
+}
+
+.tx-rail-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.76rem;
+  color: var(--color-gray-300);
+}
+
+.tx-rail-stat dd {
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-rail-divider {
+  height: 1px;
+  margin-block: 0.58rem;
+  background: color-mix(in oklch, var(--color-gray-300) 18%, transparent);
+}
+
+.tx-rail-categories {
+  margin-top: 0.34rem;
+  display: grid;
+  gap: 0.28rem;
+}
+
+.tx-rail-category-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.73rem;
+  color: var(--color-gray-300);
+}
+
+.tx-rail-empty {
+  font-size: 0.73rem;
+  color: var(--color-gray-500);
+}
+
+@media (min-width: 80rem) {
+  .tx-ledger-shell {
+    grid-template-columns: minmax(0, 1fr) 17.8rem;
+  }
+}
+
+@media (max-width: 67.99rem) {
+  .tx-range-label {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 79.99rem) {
+  .tx-subtitle {
+    max-width: 60ch;
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .tx-page {
+    padding-inline: 0.4rem;
+  }
+
+  .tx-headline-actions {
+    justify-content: flex-start;
+  }
+}
+</style>

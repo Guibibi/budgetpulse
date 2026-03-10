@@ -531,18 +531,16 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="max-w-6xl mx-auto space-y-6">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Subscriptions</h1>
-        <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
-          You spend
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(totalMonthly) }}/mo</span>
-          ({{ formatMoney(totalAnnual) }}/yr) on subscriptions.
+  <div class="bp-page-shell bp-page-shell--wide space-y-6">
+    <section class="flex flex-wrap items-end justify-between gap-4">
+      <div class="space-y-1.5">
+        <h1 class="text-2xl font-semibold tracking-tight text-gray-100">Subscriptions</h1>
+        <p class="text-sm text-gray-400">
+          Keep recurring charges visible and under control without hunting through transactions.
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 self-start sm:self-auto">
         <UButton
           icon="i-heroicons-arrow-path"
           variant="outline"
@@ -556,37 +554,43 @@ onMounted(() => {
           Add Subscription
         </UButton>
       </div>
-    </div>
+    </section>
 
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-        <p class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Active</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">{{ activeSubscriptions.length }}</p>
+    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Monthly Spend</p>
+          <p class="bp-metric-value text-gray-100">{{ formatMoney(totalMonthly) }}</p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Annual Spend</p>
+          <p class="bp-metric-value text-gray-100">{{ formatMoney(totalAnnual) }}</p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Active</p>
+          <p class="bp-metric-value text-emerald-300">{{ activeSubscriptions.length }}</p>
+        </div>
+        <div class="bp-metric-chip">
+          <p class="bp-metric-label">Needs Attention</p>
+          <p class="bp-metric-value text-amber-300">{{ attentionCount }}</p>
+        </div>
       </div>
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-        <p class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Needs Attention</p>
-        <p class="mt-1 text-2xl font-semibold text-amber-600 dark:text-amber-300">{{ attentionCount }}</p>
-      </div>
-      <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-        <p class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">Cancelled</p>
-        <p class="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">{{ cancelledSubscriptions.length }}</p>
-      </div>
-    </div>
+    </section>
 
     <UAlert v-if="errorMessage" color="error" :description="errorMessage" />
 
     <div v-if="loading" class="space-y-3">
-      <div v-for="i in 3" :key="i" class="h-28 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      <div v-for="i in 3" :key="i" class="h-28 animate-pulse rounded-xl bg-gray-800/80" />
     </div>
 
     <template v-else>
       <div
         v-if="!hasSubscriptions"
-        class="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 p-10 text-center"
+        class="bp-surface-panel bp-accent-rail rounded-xl border border-dashed border-gray-700 p-10 text-center"
       >
-        <UIcon name="i-heroicons-arrow-path-rounded-square" class="w-12 h-12 mx-auto text-gray-300 dark:text-gray-700" />
-        <h2 class="mt-3 text-lg font-semibold text-gray-900 dark:text-white">Track your recurring charges</h2>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <UIcon name="i-heroicons-arrow-path-rounded-square" class="mx-auto h-12 w-12 text-primary-500/70" />
+        <h2 class="mt-3 text-lg font-semibold text-gray-100">Track your recurring charges</h2>
+        <p class="mt-1 text-sm text-gray-400">
           Add subscriptions manually or scan your transactions to auto-detect them.
         </p>
         <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -604,19 +608,19 @@ onMounted(() => {
         </div>
       </div>
 
-      <section v-else>
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Active Subscriptions</h2>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Select cards to run "What If I Cancel"</p>
+      <section v-else class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-lg font-semibold text-gray-100">Active Subscriptions</h2>
+          <p class="text-xs uppercase tracking-[0.12em] text-gray-500">Select cards for cancellation preview</p>
         </div>
 
-        <div v-if="activeSubscriptions.length === 0" class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 text-sm text-gray-500 dark:text-gray-400">
+        <div v-if="activeSubscriptions.length === 0" class="rounded-xl border border-gray-700 bg-gray-900/60 p-4 text-sm text-gray-400">
           No active subscriptions.
         </div>
 
         <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <div v-for="subscription in activeSubscriptions" :key="subscription.id" class="relative">
-            <div class="absolute top-3 left-3 z-10 rounded-md bg-white/90 dark:bg-gray-900/90 px-1">
+            <div class="absolute left-3 top-3 z-10 rounded-md bg-[#2a221d]/90 px-1">
               <UCheckbox
                 :model-value="isSelected(subscription.id)"
                 color="warning"
@@ -636,13 +640,13 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+      <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
         <button
           class="w-full flex items-center justify-between"
           type="button"
           @click="attentionExpanded = !attentionExpanded"
         >
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Needs your attention</h2>
+          <h2 class="text-lg font-semibold text-gray-100">Needs your attention</h2>
           <div class="flex items-center gap-2">
             <UBadge color="warning" variant="soft">{{ attentionCount }}</UBadge>
             <UIcon :name="attentionExpanded ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-5 h-5 text-gray-500" />
@@ -650,7 +654,7 @@ onMounted(() => {
         </button>
 
         <div v-if="attentionExpanded" class="mt-4 space-y-3">
-          <p v-if="attentionSubscriptions.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
+          <p v-if="attentionSubscriptions.length === 0" class="text-sm text-gray-400">
             No flagged or stale subscriptions right now.
           </p>
           <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -666,13 +670,13 @@ onMounted(() => {
         </div>
       </section>
 
-      <section class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
+      <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
         <button
           class="w-full flex items-center justify-between"
           type="button"
           @click="cancelledExpanded = !cancelledExpanded"
         >
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Cancelled</h2>
+          <h2 class="text-lg font-semibold text-gray-100">Cancelled</h2>
           <div class="flex items-center gap-2">
             <UBadge color="neutral" variant="soft">{{ cancelledSubscriptions.length }}</UBadge>
             <UIcon :name="cancelledExpanded ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-5 h-5 text-gray-500" />
@@ -680,11 +684,11 @@ onMounted(() => {
         </button>
 
         <div v-if="cancelledExpanded" class="mt-4 space-y-3">
-          <p class="text-xs text-gray-500 dark:text-gray-400">
+          <p class="text-xs text-gray-500">
             Cancelled subscriptions are watched for zombie charges after sync.
           </p>
 
-          <p v-if="cancelledSubscriptions.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
+          <p v-if="cancelledSubscriptions.length === 0" class="text-sm text-gray-400">
             No cancelled subscriptions yet.
           </p>
 
@@ -703,12 +707,12 @@ onMounted(() => {
 
       <section
         v-if="hasSyncConnection"
-        class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+        class="bp-surface-panel bp-accent-rail p-4 sm:p-5"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Auto-detection</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400">Scan synced transactions to find recurring charges.</p>
+            <h2 class="text-lg font-semibold text-gray-100">Auto-detection</h2>
+            <p class="text-xs text-gray-500">Scan synced transactions to find recurring charges.</p>
           </div>
 
           <UButton
@@ -724,7 +728,7 @@ onMounted(() => {
 
         <UAlert v-if="detectionError" class="mt-3" color="error" :description="detectionError" />
 
-        <p v-if="!scanning && detectionSuggestions.length === 0 && !detectionError" class="mt-3 text-sm text-gray-500 dark:text-gray-400">
+        <p v-if="!scanning && detectionSuggestions.length === 0 && !detectionError" class="mt-3 text-sm text-gray-400">
           No suggestions yet. Run a scan after syncing accounts.
         </p>
 
@@ -732,15 +736,15 @@ onMounted(() => {
           <article
             v-for="suggestion in visibleSuggestions"
             :key="suggestionKey(suggestion)"
-            class="rounded-lg border border-gray-200 dark:border-gray-800 p-3"
+            class="rounded-lg border border-gray-700 bg-gray-900/50 p-3"
           >
             <div class="flex items-start justify-between gap-3">
               <div>
-                <p class="font-semibold text-gray-900 dark:text-white">{{ suggestion.merchantName }}</p>
-                <p class="text-sm text-gray-600 dark:text-gray-300">
+                <p class="font-semibold text-gray-100">{{ suggestion.merchantName }}</p>
+                <p class="text-sm text-gray-300">
                   {{ formatMoney(suggestion.amount) }} {{ suggestion.frequency }} • {{ suggestion.occurrences }} hits
                 </p>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p class="text-xs text-gray-500">
                   {{ suggestion.accountName }} • last seen {{ formatDate(suggestion.lastSeen) }}
                 </p>
               </div>
@@ -769,10 +773,10 @@ onMounted(() => {
 
     <div
       v-if="hasWhatIfSelection"
-      class="sticky bottom-4 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/95 dark:bg-amber-950/80 backdrop-blur p-4 shadow-lg"
+      class="bp-accent-notice sticky bottom-4 rounded-xl p-4 shadow-lg"
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-amber-900 dark:text-amber-200">
+        <p class="text-sm text-amber-100">
           Cancel {{ selectedActiveSubscriptions.length }} subscription{{ selectedActiveSubscriptions.length === 1 ? '' : 's' }}
           → Save
           <span class="font-semibold">{{ formatMoney(selectedCancelMonthly) }}/mo</span>

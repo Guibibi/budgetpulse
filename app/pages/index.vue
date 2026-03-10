@@ -183,7 +183,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="max-w-4xl mx-auto space-y-8">
+  <div class="bp-page-shell bp-page-shell--compact space-y-8">
     <!-- Pulse section -->
     <div class="flex flex-col items-center pt-4 pb-2">
       <PulseNumber
