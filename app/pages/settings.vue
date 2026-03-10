@@ -416,7 +416,7 @@
       </section>
 
     <!-- Add / Edit Account Modal -->
-    <UModal v-model:open="showModal" :title="editingAccount ? 'Edit Account' : 'Add Account'">
+    <UModal v-model:open="showModal" :title="editingAccount ? 'Edit Account' : 'Add Account'" class="bp-modal-form">
       <template #body>
         <form class="space-y-4" @submit.prevent="submitAccount">
           <UFormField label="Name" required>
@@ -850,7 +850,7 @@
       </UCard>
     </section>
 
-    <UModal v-model:open="showCategoryModal" :title="editingCategoryId ? 'Edit Category' : 'Add Category'">
+    <UModal v-model:open="showCategoryModal" :title="editingCategoryId ? 'Edit Category' : 'Add Category'" class="bp-modal-form">
       <template #body>
         <form class="space-y-3" @submit.prevent="saveCategory">
           <UFormField label="Name" required>
@@ -922,7 +922,7 @@
       </template>
     </UModal>
 
-    <UModal v-model:open="showInviteModal" title="Invite Partner">
+    <UModal v-model:open="showInviteModal" title="Invite Partner" class="bp-modal-form">
       <template #body>
         <div class="space-y-3">
           <UFormField label="Partner Email">

@@ -790,14 +790,14 @@ onMounted(() => {
       </div>
     </div>
 
-    <UModal v-model:open="createOpen" title="Add Subscription">
+    <UModal v-model:open="createOpen" title="Add Subscription" class="bp-modal-form">
       <template #body>
-        <form class="space-y-3" @submit.prevent="createSubscription">
+        <form class="space-y-4" @submit.prevent="createSubscription">
           <UFormField label="Name" required>
             <UInput v-model="createForm.name" placeholder="e.g. Netflix" />
           </UFormField>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <UFormField label="Amount" required>
               <UInput v-model.number="createForm.amount" type="number" step="0.01" min="0.01" />
             </UFormField>
@@ -806,7 +806,7 @@ onMounted(() => {
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 gap-4">
             <UFormField label="Account">
               <USelect v-model="createForm.accountId" :items="accountOptions" />
             </UFormField>
@@ -833,14 +833,14 @@ onMounted(() => {
       </template>
     </UModal>
 
-    <UModal v-model:open="detailOpen" title="Edit Subscription">
+    <UModal v-model:open="detailOpen" title="Edit Subscription" class="bp-modal-form">
       <template #body>
-        <form v-if="selectedSubscription" class="space-y-3" @submit.prevent="saveDetail">
+        <form v-if="selectedSubscription" class="space-y-4" @submit.prevent="saveDetail">
           <UFormField label="Name" required>
             <UInput v-model="detailForm.name" />
           </UFormField>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <UFormField label="Amount" required>
               <UInput v-model.number="detailForm.amount" type="number" step="0.01" min="0.01" />
             </UFormField>
@@ -849,7 +849,7 @@ onMounted(() => {
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 gap-4">
             <UFormField label="Account">
               <USelect v-model="detailForm.accountId" :items="accountOptions" />
             </UFormField>
@@ -858,13 +858,15 @@ onMounted(() => {
             </UFormField>
           </div>
 
-          <UFormField label="Status">
-            <USelect v-model="detailForm.status" :items="statusOptions" />
-          </UFormField>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <UFormField label="Status">
+              <USelect v-model="detailForm.status" :items="statusOptions" />
+            </UFormField>
 
-          <UFormField label="Next Billing Date">
-            <UInput v-model="detailForm.nextBilling" type="date" />
-          </UFormField>
+            <UFormField label="Next Billing Date">
+              <UInput v-model="detailForm.nextBilling" type="date" />
+            </UFormField>
+          </div>
 
           <UFormField label="Notes">
             <UTextarea v-model="detailForm.notes" :rows="3" />

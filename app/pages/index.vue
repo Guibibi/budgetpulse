@@ -443,7 +443,7 @@ onMounted(async () => {
     </div>
 
     <!-- Add Transaction Modal -->
-    <UModal v-model:open="showAddModal" title="Add Transaction">
+    <UModal v-model:open="showAddModal" title="Add Transaction" class="bp-modal-form">
       <template #body>
         <TransactionForm
           :accounts="accountsData ?? []"

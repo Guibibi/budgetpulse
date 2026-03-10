@@ -136,7 +136,7 @@
     </UCard>
 
     <!-- Add / Edit Transaction Modal -->
-    <UModal v-model:open="showModal" :title="editingTransaction ? 'Edit Transaction' : 'Add Transaction'">
+    <UModal v-model:open="showModal" :title="editingTransaction ? 'Edit Transaction' : 'Add Transaction'" class="bp-modal-form">
       <template #body>
         <TransactionForm
           :accounts="accounts"
@@ -151,7 +151,7 @@
     </UModal>
 
     <!-- Assign Category Modal -->
-    <UModal v-model:open="showCategoryModal" title="Assign Category">
+    <UModal v-model:open="showCategoryModal" title="Assign Category" class="bp-modal-compact">
       <template #body>
         <UFormField label="Category">
           <USelect

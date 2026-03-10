@@ -22,3 +22,38 @@
   --color-gray-900: oklch(18%   0.016 54);   /* warm deep — ~#1e1710 */
   --color-gray-950: oklch(12%   0.013 56);   /* warm abyss — ~#130d09 */
 }
+
+[data-slot='content'].bp-modal-form {
+  width: min(94vw, 54rem);
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background:
+    linear-gradient(
+      165deg,
+      color-mix(in oklch, var(--color-gray-950) 90%, black),
+      color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-500) 7%)
+    );
+  box-shadow: 0 26px 64px -42px color-mix(in oklch, black 90%, var(--color-primary-700));
+}
+
+[data-slot='content'].bp-modal-form [data-slot='header'] {
+  padding: clamp(1rem, 2.4vw, 1.35rem) clamp(1.1rem, 2.7vw, 1.7rem);
+  border-bottom-color: color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+}
+
+[data-slot='content'].bp-modal-form [data-slot='title'] {
+  font-size: clamp(1.15rem, 1.2vw, 1.35rem);
+  letter-spacing: -0.01em;
+}
+
+[data-slot='content'].bp-modal-form [data-slot='body'] {
+  padding: clamp(1rem, 2.6vw, 1.7rem);
+}
+
+[data-slot='content'].bp-modal-compact {
+  width: min(92vw, 38rem);
+}
+
+[data-slot='content'].bp-modal-xl {
+  width: min(95vw, 64rem);
+}

@@ -651,7 +651,7 @@ onMounted(async () => {
       </details>
     </template>
 
-    <UModal v-model:open="createOpen" title="Create Savings Bucket">
+    <UModal v-model:open="createOpen" title="Create Savings Bucket" class="bp-modal-form">
       <template #body>
         <div class="space-y-4">
           <UFormField label="Name" required>

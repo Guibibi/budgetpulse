@@ -1,37 +1,41 @@
 <template>
-  <form class="space-y-4" @submit.prevent="handleSubmit">
+  <form class="space-y-5" @submit.prevent="handleSubmit">
     <UFormField label="Description" required>
       <UInput v-model="form.description" placeholder="e.g. Grocery store" />
     </UFormField>
 
-    <UFormField label="Amount ($)" required>
-      <UInput
-        v-model.number="form.amount"
-        type="number"
-        step="0.01"
-        placeholder="e.g. -45.00 (negative = expense)"
-      />
-    </UFormField>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <UFormField label="Amount ($)" required>
+        <UInput
+          v-model.number="form.amount"
+          type="number"
+          step="0.01"
+          placeholder="e.g. -45.00 (negative = expense)"
+        />
+      </UFormField>
 
-    <UFormField label="Date" required>
-      <UInput v-model="form.date" type="date" />
-    </UFormField>
+      <UFormField label="Date" required>
+        <UInput v-model="form.date" type="date" />
+      </UFormField>
+    </div>
 
-    <UFormField label="Account" required>
-      <USelect
-        v-model="form.accountId"
-        :items="accountOptions"
-        placeholder="Select account"
-      />
-    </UFormField>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <UFormField label="Account" required>
+        <USelect
+          v-model="form.accountId"
+          :items="accountOptions"
+          placeholder="Select account"
+        />
+      </UFormField>
 
-    <UFormField label="Category">
-      <USelect
-        v-model="form.categoryId"
-        :items="categoryOptions"
-        placeholder="Uncategorized"
-      />
-    </UFormField>
+      <UFormField label="Category">
+        <USelect
+          v-model="form.categoryId"
+          :items="categoryOptions"
+          placeholder="Uncategorized"
+        />
+      </UFormField>
+    </div>
 
     <p v-if="validationError" class="text-red-500 text-sm">{{ validationError }}</p>
 

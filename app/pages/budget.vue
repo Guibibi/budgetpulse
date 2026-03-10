@@ -466,7 +466,7 @@ onMounted(() => {
       @budget-updated="handleCategoryBudgetUpdated"
     />
 
-    <UModal v-model:open="setupOpen" title="Edit Budgets">
+    <UModal v-model:open="setupOpen" title="Edit Budgets" class="bp-modal-xl">
       <template #body>
         <BudgetSetup @complete="handleSetupComplete" />
       </template>
