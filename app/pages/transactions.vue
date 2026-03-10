@@ -192,6 +192,7 @@ definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
 const route = useRoute()
+const SELECT_CATEGORY_VALUE = '__select_category__'
 
 interface Transaction {
   id: string
@@ -285,7 +286,9 @@ const categoryFilterOptions = computed(() => [
 ])
 
 const categorySelectOptions = computed(() =>
-  buildGroupedLeafCategoryItems(categories.value),
+  buildGroupedLeafCategoryItems(categories.value, {
+    emptyOption: { label: 'Select category', value: SELECT_CATEGORY_VALUE },
+  }),
 )
 
 const categoryBudgetContext = ref<CategoryBudgetContext | null>(null)
@@ -298,7 +301,7 @@ const submitError = ref('')
 // Category assignment modal
 const showCategoryModal = ref(false)
 const categoryTargetTransaction = ref<Transaction | null>(null)
-const categoryAssignId = ref('')
+const categoryAssignId = ref(SELECT_CATEGORY_VALUE)
 const assigningCategory = ref(false)
 const categoryError = ref('')
 
@@ -457,13 +460,13 @@ async function handleTransactionSubmit(data: {
 
 function openCategoryModal(tx: Transaction) {
   categoryTargetTransaction.value = tx
-  categoryAssignId.value = tx.categoryId ?? ''
+  categoryAssignId.value = tx.categoryId ?? SELECT_CATEGORY_VALUE
   categoryError.value = ''
   showCategoryModal.value = true
 }
 
 async function assignCategory() {
-  if (!categoryTargetTransaction.value || !categoryAssignId.value) return
+  if (!categoryTargetTransaction.value || categoryAssignId.value === SELECT_CATEGORY_VALUE) return
   assigningCategory.value = true
   categoryError.value = ''
   try {

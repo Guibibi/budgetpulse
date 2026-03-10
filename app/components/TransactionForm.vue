@@ -62,14 +62,24 @@ interface TransactionFormData {
   amount: number
   date: string
   accountId: string
+  categoryId: string
+}
+
+interface TransactionSubmitData {
+  description: string
+  amount: number
+  date: string
+  accountId: string
   categoryId: string | null
 }
+
+const NO_CATEGORY_VALUE = '__no_category__'
 
 const props = withDefaults(
   defineProps<{
     accounts: Account[]
     categories: Category[]
-    initial?: Partial<TransactionFormData>
+    initial?: Partial<TransactionSubmitData>
     submitLabel?: string
   }>(),
   {
@@ -79,7 +89,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  (e: 'submit', data: TransactionFormData): void
+  (e: 'submit', data: TransactionSubmitData): void
   (e: 'cancel'): void
 }>()
 
@@ -90,7 +100,7 @@ const form = ref<TransactionFormData>({
   amount: props.initial.amount ?? 0,
   date: props.initial.date ?? today,
   accountId: props.initial.accountId ?? '',
-  categoryId: props.initial.categoryId ?? null,
+  categoryId: props.initial.categoryId ?? NO_CATEGORY_VALUE,
 })
 
 const validationError = ref('')
@@ -101,7 +111,7 @@ const accountOptions = computed(() =>
 
 const categoryOptions = computed(() =>
   buildGroupedLeafCategoryItems(props.categories, {
-    emptyOption: { label: 'Uncategorized', value: '' },
+    emptyOption: { label: 'Uncategorized', value: NO_CATEGORY_VALUE },
   }),
 )
 
@@ -130,7 +140,7 @@ function handleSubmit() {
     amount: form.value.amount,
     date: form.value.date,
     accountId: form.value.accountId,
-    categoryId: form.value.categoryId || null,
+    categoryId: form.value.categoryId === NO_CATEGORY_VALUE ? null : form.value.categoryId,
   })
 }
 </script>

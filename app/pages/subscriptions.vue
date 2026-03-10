@@ -53,6 +53,8 @@ interface DetectionSuggestion {
 }
 
 const toast = useToast()
+const NO_ACCOUNT_VALUE = '__no_account__'
+const NO_CATEGORY_VALUE = '__no_category__'
 
 const loading = ref(true)
 const errorMessage = ref('')
@@ -65,8 +67,8 @@ const createForm = ref({
   name: '',
   amount: 9.99,
   frequency: 'monthly' as 'monthly' | 'yearly' | 'weekly',
-  accountId: '',
-  categoryId: '',
+  accountId: NO_ACCOUNT_VALUE,
+  categoryId: NO_CATEGORY_VALUE,
   nextBilling: '',
   notes: '',
 })
@@ -80,8 +82,8 @@ const detailForm = ref({
   name: '',
   amount: 0,
   frequency: 'monthly' as 'monthly' | 'yearly' | 'weekly',
-  accountId: '',
-  categoryId: '',
+  accountId: NO_ACCOUNT_VALUE,
+  categoryId: NO_CATEGORY_VALUE,
   nextBilling: '',
   status: 'active' as 'active' | 'cancelled' | 'flagged' | 'stale',
   notes: '',
@@ -155,7 +157,7 @@ const visibleSuggestions = computed(() => {
 })
 
 const accountOptions = computed(() => [
-  { label: 'Unlinked account', value: '' },
+  { label: 'Unlinked account', value: NO_ACCOUNT_VALUE },
   ...((accountsData.value ?? []).map(account => ({
     label: account.name,
     value: account.id,
@@ -164,7 +166,7 @@ const accountOptions = computed(() => [
 
 const categoryOptions = computed(() => [
   ...buildGroupedLeafCategoryItems(categoriesData.value ?? [], {
-    emptyOption: { label: 'No category', value: '' },
+    emptyOption: { label: 'No category', value: NO_CATEGORY_VALUE },
   }),
 ])
 
@@ -207,8 +209,8 @@ function resetCreateForm() {
     name: '',
     amount: 9.99,
     frequency: 'monthly',
-    accountId: '',
-    categoryId: '',
+    accountId: NO_ACCOUNT_VALUE,
+    categoryId: NO_CATEGORY_VALUE,
     nextBilling: '',
     notes: '',
   }
@@ -266,8 +268,8 @@ function openDetail(subscription: SubscriptionResponse) {
     name: subscription.name,
     amount: subscription.amount,
     frequency: subscription.frequency,
-    accountId: subscription.accountId ?? '',
-    categoryId: subscription.categoryId ?? '',
+    accountId: subscription.accountId ?? NO_ACCOUNT_VALUE,
+    categoryId: subscription.categoryId ?? NO_CATEGORY_VALUE,
     nextBilling: subscription.nextBilling ?? '',
     status: subscription.status,
     notes: subscription.notes ?? '',
@@ -292,8 +294,8 @@ async function loadSubscriptions() {
           name: refreshed.name,
           amount: refreshed.amount,
           frequency: refreshed.frequency,
-          accountId: refreshed.accountId ?? '',
-          categoryId: refreshed.categoryId ?? '',
+          accountId: refreshed.accountId ?? NO_ACCOUNT_VALUE,
+          categoryId: refreshed.categoryId ?? NO_CATEGORY_VALUE,
           nextBilling: refreshed.nextBilling ?? '',
           status: refreshed.status,
           notes: refreshed.notes ?? '',
@@ -330,8 +332,8 @@ async function createSubscription() {
         name: createForm.value.name,
         amount: createForm.value.amount,
         frequency: createForm.value.frequency,
-        accountId: createForm.value.accountId || undefined,
-        categoryId: createForm.value.categoryId || undefined,
+        accountId: createForm.value.accountId === NO_ACCOUNT_VALUE ? undefined : createForm.value.accountId,
+        categoryId: createForm.value.categoryId === NO_CATEGORY_VALUE ? undefined : createForm.value.categoryId,
         nextBilling: createForm.value.nextBilling || undefined,
         notes: createForm.value.notes || undefined,
       },
@@ -378,8 +380,8 @@ async function saveDetail() {
       name: detailForm.value.name,
       amount: detailForm.value.amount,
       frequency: detailForm.value.frequency,
-      accountId: detailForm.value.accountId || null,
-      categoryId: detailForm.value.categoryId || null,
+      accountId: detailForm.value.accountId === NO_ACCOUNT_VALUE ? null : detailForm.value.accountId,
+      categoryId: detailForm.value.categoryId === NO_CATEGORY_VALUE ? null : detailForm.value.categoryId,
       nextBilling: detailForm.value.nextBilling || null,
       status: detailForm.value.status,
       notes: detailForm.value.notes || null,
@@ -623,6 +625,7 @@ onMounted(() => {
               />
             </div>
             <SubscriptionCard
+              class="!pl-12"
               :subscription="subscription"
               :selected="isSelected(subscription.id)"
               @click="openDetail(subscription)"
