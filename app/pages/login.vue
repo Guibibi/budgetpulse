@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: false, middleware: 'guest' })
+definePageMeta({ layout: false, middleware: 'guest', title: 'Login' })
 
 const { login, register } = useAuth()
 const route = useRoute()

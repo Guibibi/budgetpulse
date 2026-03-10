@@ -10,6 +10,16 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: 'BudgetPulse',
+      htmlAttrs: { lang: 'en' },
+      meta: [
+        {
+          name: 'description',
+          content: 'A warm, calm companion for tracking spending and planning your budget.',
+        },
+        { name: 'application-name', content: 'BudgetPulse' },
+        { name: 'apple-mobile-web-app-title', content: 'BudgetPulse' },
+        { name: 'theme-color', content: '#1a1410' },
+      ],
       link: [
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { buildGroupedLeafCategoryItems } from '../utils/categories'
 
-definePageMeta({ middleware: 'auth', layout: 'default' })
+definePageMeta({ middleware: 'auth', layout: 'default', title: 'Subscriptions' })
 
 interface SubscriptionResponse {
   id: string

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'default' })
+definePageMeta({ layout: 'default', title: 'Join Household' })
 
 const route = useRoute()
 const router = useRouter()

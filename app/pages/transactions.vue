@@ -466,7 +466,7 @@ import { parseDate, type DateValue } from '@internationalized/date'
 import { onClickOutside, useEventListener } from '@vueuse/core'
 import { buildGroupedLeafCategoryItems } from '../utils/categories'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', title: 'Transactions' })
 
 const toast = useToast()
 const route = useRoute()

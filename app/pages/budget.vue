@@ -9,7 +9,7 @@ import {
   Tooltip,
 } from 'chart.js'
 
-definePageMeta({ middleware: 'auth', layout: 'default' })
+definePageMeta({ middleware: 'auth', layout: 'default', title: 'Budget' })
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 

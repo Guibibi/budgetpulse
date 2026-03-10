@@ -956,7 +956,7 @@ import {
   type CategoryOptionItem,
 } from '../utils/categories'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', title: 'Settings' })
 
 const toast = useToast()
 const { user } = useAuth()
