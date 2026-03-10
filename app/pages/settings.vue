@@ -1,214 +1,403 @@
 <template>
-  <div class="settings-page max-w-4xl mx-auto p-6 space-y-8">
-    <h1 class="text-2xl font-bold">Settings</h1>
-
-    <!-- Accounts Section -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Accounts</h2>
-        <UButton icon="i-heroicons-plus" @click="openAddModal">Add Account</UButton>
+  <div class="settings-page">
+    <header class="settings-hero">
+      <div class="settings-hero__content">
+        <p class="settings-kicker">Control center</p>
+        <h1 class="settings-title">Settings</h1>
+        <p class="settings-subtitle">
+          Keep your budgeting setup clean and calm. Update accounts, household rules, and sync preferences in one place.
+        </p>
       </div>
+      <dl class="settings-metrics" aria-label="Settings summary">
+        <div class="settings-metric">
+          <dt>Accounts</dt>
+          <dd>{{ accounts.length }}</dd>
+        </div>
+        <div class="settings-metric">
+          <dt>Categories</dt>
+          <dd>{{ categories.length }}</dd>
+        </div>
+        <div class="settings-metric">
+          <dt>Sync</dt>
+          <dd>{{ syncStatus.connected ? 'Connected' : 'Offline' }}</dd>
+        </div>
+      </dl>
+    </header>
 
-      <UCard v-if="accounts.length === 0">
-        <p class="text-center text-gray-500 py-4">No accounts yet. Add your first account.</p>
-      </UCard>
+    <nav class="settings-nav" aria-label="Jump to setting section">
+      <a href="#accounts">Accounts</a>
+      <a href="#household">Household</a>
+      <a href="#sync">Sync & Mapping</a>
+      <a href="#categories">Categories</a>
+      <a href="#rules">Rules</a>
+    </nav>
 
-      <UTable v-else :data="accountRows" :columns="columns">
-        <template #balance-cell="{ row }">
-          <span>{{ formatDollars(row.original.balance) }}</span>
-        </template>
-        <template #creditLimit-cell="{ row }">
-          <span>{{ row.original.creditLimit != null ? formatDollars(row.original.creditLimit) : '—' }}</span>
-        </template>
-        <template #interestRate-cell="{ row }">
-          <span>{{ row.original.interestRate != null ? `${row.original.interestRate.toFixed(2)}%` : '—' }}</span>
-        </template>
-        <template #actions-cell="{ row }">
-          <div class="flex gap-2">
-            <UButton
-              size="xs"
-              variant="outline"
-              icon="i-heroicons-pencil"
-              :disabled="!row.original.isOwn"
-              @click="openEditModal(row.original)"
-            >
-              Edit
-            </UButton>
-            <UButton
-              size="xs"
-              color="error"
-              variant="outline"
-              icon="i-heroicons-trash"
-              :disabled="!row.original.isOwn"
-              @click="confirmDelete(row.original)"
-            >
-              Delete
-            </UButton>
+    <div class="settings-sections">
+      <!-- Accounts Section -->
+      <section id="accounts" class="settings-section">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Money sources</p>
+            <h2 class="section-title">Accounts</h2>
+            <p class="section-copy">Track every checking, savings, and credit account that powers your budget.</p>
           </div>
-        </template>
-      </UTable>
-    </section>
+          <UButton icon="i-heroicons-plus" @click="openAddModal">Add Account</UButton>
+        </div>
 
-    <!-- Household Section -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Household</h2>
-        <UBadge v-if="household" variant="soft" :color="isOwner ? 'primary' : 'neutral'">
-          {{ isOwner ? 'Owner' : 'Partner' }}
-        </UBadge>
-      </div>
+        <UCard v-if="accounts.length === 0" class="settings-card">
+          <p class="text-center text-gray-500 py-4">No accounts yet. Add your first account.</p>
+        </UCard>
 
-      <UCard class="space-y-6">
-        <template v-if="household">
-          <div class="space-y-3">
-            <UFormField label="Household Name">
+        <div v-else class="settings-table-shell">
+          <UTable :data="accountRows" :columns="columns">
+            <template #balance-cell="{ row }">
+              <span>{{ formatDollars(row.original.balance) }}</span>
+            </template>
+            <template #creditLimit-cell="{ row }">
+              <span>{{ row.original.creditLimit != null ? formatDollars(row.original.creditLimit) : '—' }}</span>
+            </template>
+            <template #interestRate-cell="{ row }">
+              <span>{{ row.original.interestRate != null ? `${row.original.interestRate.toFixed(2)}%` : '—' }}</span>
+            </template>
+            <template #actions-cell="{ row }">
               <div class="flex gap-2">
-                <UInput
-                  v-model="householdNameDraft"
-                  class="flex-1"
-                  :disabled="!isOwner"
-                />
                 <UButton
-                  :disabled="!isOwner || householdNameDraft.trim() === household.name"
-                  :loading="savingHouseholdName"
-                  @click="saveHouseholdName"
+                  size="xs"
+                  variant="outline"
+                  icon="i-heroicons-pencil"
+                  :disabled="!row.original.isOwn"
+                  @click="openEditModal(row.original)"
                 >
-                  Save
+                  Edit
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="error"
+                  variant="outline"
+                  icon="i-heroicons-trash"
+                  :disabled="!row.original.isOwn"
+                  @click="confirmDelete(row.original)"
+                >
+                  Delete
                 </UButton>
               </div>
-            </UFormField>
-            <p class="text-xs text-gray-500">
-              Your role: <strong class="capitalize">{{ user?.role }}</strong>
-            </p>
-          </div>
+            </template>
+          </UTable>
+        </div>
+      </section>
 
-          <div class="space-y-2">
-            <h3 class="font-medium">Members</h3>
-            <div class="space-y-2">
-              <div
-                v-for="member in members"
-                :key="member.id"
-                class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
-              >
-                <div class="min-w-0">
-                  <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
-                    {{ member.name }} <span v-if="member.id === user?.id" class="text-xs text-gray-500">(you)</span>
+      <!-- Household Section -->
+      <section id="household" class="settings-section">
+        <div class="section-header">
+          <div>
+            <p class="section-kicker">Shared planning</p>
+            <h2 class="section-title">Household</h2>
+            <p class="section-copy">Manage membership, account visibility, and split defaults for your shared plan.</p>
+          </div>
+          <UBadge v-if="household" variant="soft" :color="isOwner ? 'primary' : 'neutral'">
+            {{ isOwner ? 'Owner' : 'Partner' }}
+          </UBadge>
+        </div>
+
+        <UCard class="settings-card">
+          <template v-if="household">
+          <div class="household-layout">
+            <section class="household-block household-block--identity">
+              <div class="household-block__header">
+                <h3 class="household-heading">Household Name</h3>
+                <div class="household-header-actions">
+                  <p class="household-role">
+                    Role: <strong class="capitalize">{{ user?.role }}</strong>
                   </p>
-                  <p class="text-xs text-gray-500">{{ member.email }}</p>
-                </div>
-                <div class="flex items-center gap-2">
-                  <UBadge variant="soft" size="xs" class="capitalize">{{ member.role }}</UBadge>
                   <UButton
-                    v-if="isOwner && member.role === 'partner'"
                     size="xs"
-                    color="error"
                     variant="outline"
-                    @click="removeMemberFromHousehold(member.id)"
+                    color="neutral"
+                    :icon="isHouseholdPanelOpen('identity') ? 'i-heroicons-chevron-up-20-solid' : 'i-heroicons-chevron-down-20-solid'"
+                    @click="toggleHouseholdPanel('identity')"
                   >
-                    Remove
+                    {{ isHouseholdPanelOpen('identity') ? 'Collapse' : 'Expand' }}
                   </UButton>
                 </div>
               </div>
-            </div>
-          </div>
+              <div class="household-panel" :class="{ 'is-open': isHouseholdPanelOpen('identity') }">
+                <div class="household-panel__inner">
+                  <div class="household-name-row">
+                    <UFormField label="Name" class="household-name-field">
+                      <UInput
+                        v-model="householdNameDraft"
+                        class="flex-1"
+                        :disabled="!isOwner"
+                      />
+                    </UFormField>
+                    <UButton
+                      class="household-save-btn"
+                      :disabled="!isOwner || householdNameDraft.trim() === household.name"
+                      :loading="savingHouseholdName"
+                      @click="saveHouseholdName"
+                    >
+                      Save
+                    </UButton>
+                  </div>
+                </div>
+              </div>
+            </section>
 
-          <div v-if="isOwner" class="space-y-3">
-            <div class="flex justify-between items-center">
-              <h3 class="font-medium">Pending Invitations</h3>
-              <UButton size="sm" icon="i-heroicons-plus" @click="showInviteModal = true">
-                Invite Partner
+            <section class="household-block household-block--accounts">
+              <div class="household-block__header">
+                <h3 class="household-heading">Account Visibility</h3>
+                <div class="household-header-actions">
+                  <p class="household-muted">Control who can see each account.</p>
+                  <UButton
+                    size="xs"
+                    variant="outline"
+                    color="neutral"
+                    :icon="isHouseholdPanelOpen('accounts') ? 'i-heroicons-chevron-up-20-solid' : 'i-heroicons-chevron-down-20-solid'"
+                    @click="toggleHouseholdPanel('accounts')"
+                  >
+                    {{ isHouseholdPanelOpen('accounts') ? 'Collapse' : 'Expand' }}
+                  </UButton>
+                </div>
+              </div>
+              <div class="household-panel" :class="{ 'is-open': isHouseholdPanelOpen('accounts') }">
+                <div class="household-panel__inner">
+                  <div class="household-account-list">
+                    <div
+                      v-for="account in accounts"
+                      :key="account.id"
+                      class="household-account-row"
+                    >
+                      <div class="min-w-0">
+                        <p class="household-account-name">
+                          {{ account.name }}
+                          <span v-if="account.ownerName && !account.isOwn" class="text-xs text-gray-500">· {{ account.ownerName }}</span>
+                        </p>
+                        <p class="household-account-meta">{{ account.type.replace('_', ' ') }}</p>
+                      </div>
+                      <USelect
+                        :model-value="account.visibility"
+                        :items="visibilityOptions"
+                        :disabled="!account.isOwn"
+                        class="w-40"
+                        @update:model-value="onAccountVisibilityChange(account.id, $event)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="household-block household-block--people">
+              <div class="household-block__header">
+                <h3 class="household-heading">People</h3>
+                <div class="household-header-actions">
+                  <UButton
+                    size="xs"
+                    variant="outline"
+                    color="neutral"
+                    :icon="isHouseholdPanelOpen('people') ? 'i-heroicons-chevron-up-20-solid' : 'i-heroicons-chevron-down-20-solid'"
+                    @click="toggleHouseholdPanel('people')"
+                  >
+                    {{ isHouseholdPanelOpen('people') ? 'Collapse' : 'Expand' }}
+                  </UButton>
+                  <UButton v-if="isOwner" size="sm" icon="i-heroicons-plus" @click="showInviteModal = true">
+                    Invite Partner
+                  </UButton>
+                </div>
+              </div>
+
+              <div class="household-panel" :class="{ 'is-open': isHouseholdPanelOpen('people') }">
+                <div class="household-panel__inner">
+                  <div class="household-subgrid">
+                    <div class="household-subpanel">
+                      <p class="household-subheading">Members</p>
+                      <div class="household-list">
+                        <div
+                          v-for="member in members"
+                          :key="member.id"
+                          class="household-list-row"
+                        >
+                          <div class="min-w-0">
+                            <p class="household-list-name">
+                              {{ member.name }} <span v-if="member.id === user?.id" class="text-xs text-gray-500">(you)</span>
+                            </p>
+                            <p class="household-list-meta">{{ member.email }}</p>
+                          </div>
+                          <div class="flex items-center gap-2">
+                            <UBadge variant="soft" size="xs" class="capitalize">{{ member.role }}</UBadge>
+                            <UButton
+                              v-if="isOwner && member.role === 'partner'"
+                              size="xs"
+                              color="error"
+                              variant="outline"
+                              @click="removeMemberFromHousehold(member.id)"
+                            >
+                              Remove
+                            </UButton>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-if="isOwner" class="household-subpanel">
+                      <p class="household-subheading">Pending Invitations</p>
+                      <div
+                        v-if="invitations.length === 0"
+                        class="household-empty-state"
+                      >
+                        No pending invitations.
+                      </div>
+                      <div v-else class="household-list">
+                        <div
+                          v-for="invitation in invitations"
+                          :key="invitation.id"
+                          class="household-list-row"
+                        >
+                          <div class="min-w-0">
+                            <p class="household-list-name">{{ invitation.email }}</p>
+                            <p class="household-list-meta">Expires {{ formatDateTime(invitation.expiresAt) }}</p>
+                          </div>
+                          <div class="flex gap-2">
+                            <UButton size="xs" variant="outline" @click="copyInviteLink(invitation.inviteUrl)">Copy Link</UButton>
+                            <UButton size="xs" color="error" variant="outline" @click="revokeHouseholdInvitation(invitation.id)">Revoke</UButton>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="household-block household-block--split">
+              <div class="household-block__header">
+                <h3 class="household-heading">Split Defaults</h3>
+                <div class="household-header-actions">
+                  <p class="household-muted">Set one global default, then override only what differs.</p>
+                  <UButton
+                    size="xs"
+                    variant="outline"
+                    color="neutral"
+                    :icon="isHouseholdPanelOpen('split') ? 'i-heroicons-chevron-up-20-solid' : 'i-heroicons-chevron-down-20-solid'"
+                    @click="toggleHouseholdPanel('split')"
+                  >
+                    {{ isHouseholdPanelOpen('split') ? 'Collapse' : 'Expand' }}
+                  </UButton>
+                </div>
+              </div>
+
+              <div class="household-panel" :class="{ 'is-open': isHouseholdPanelOpen('split') }">
+                <div class="household-panel__inner">
+                  <div class="split-panel">
+                    <div class="split-row split-row--global">
+                      <div class="split-row__label">
+                        <p class="split-name">Global Default</p>
+                        <p class="split-note">Used when no category override is set.</p>
+                      </div>
+                      <div class="split-row__controls">
+                        <USelect
+                          v-model="splitGlobal.splitType"
+                          :items="splitTypeOptions"
+                          aria-label="Global split default"
+                          class="split-select"
+                        />
+                        <div v-if="splitGlobal.splitType === 'custom'" class="split-percent">
+                          <span>Owner</span>
+                          <UInput
+                            v-model.number="splitGlobal.customPercentage"
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="1"
+                            aria-label="Global owner percentage"
+                            class="split-percent__input"
+                          />
+                          <span>%</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="split-overrides">
+                      <div class="split-overrides__header">
+                        <h4>Category Overrides</h4>
+                        <div class="split-overrides__header-right">
+                          <span>{{ visibleSplitCategoryOverrides.length }} / {{ splitCategoryOverrides.length }}</span>
+                          <UButton
+                            size="xs"
+                            variant="outline"
+                            color="neutral"
+                            :icon="splitOverridesExpanded ? 'i-heroicons-chevron-up-20-solid' : 'i-heroicons-chevron-down-20-solid'"
+                            @click="splitOverridesExpanded = !splitOverridesExpanded"
+                          >
+                            {{ splitOverridesExpanded ? 'Hide' : 'Show' }}
+                          </UButton>
+                        </div>
+                      </div>
+
+                      <div class="household-panel split-overrides__panel" :class="{ 'is-open': splitOverridesExpanded }">
+                        <div class="household-panel__inner">
+                          <div class="split-overrides__controls">
+                            <UInput
+                              v-model="splitOverrideSearch"
+                              class="split-overrides__search"
+                              icon="i-heroicons-magnifying-glass-20-solid"
+                              placeholder="Filter categories"
+                            />
+                            <UCheckbox v-model="splitOverridesCustomOnly" label="Custom only" />
+                            <UBadge variant="soft" color="neutral">{{ customSplitOverrideCount }} custom</UBadge>
+                          </div>
+
+                          <div class="split-overrides__list">
+                            <div v-if="visibleSplitCategoryOverrides.length === 0" class="split-overrides__empty">
+                              No categories match your filters.
+                            </div>
+                            <div
+                              v-for="override in visibleSplitCategoryOverrides"
+                              v-else
+                              :key="override.categoryId"
+                              class="split-row"
+                            >
+                              <p class="split-name">{{ override.categoryName }}</p>
+                              <div class="split-row__controls">
+                                <USelect
+                                  v-model="override.splitType"
+                                  :items="splitTypeOptions"
+                                  :aria-label="`${override.categoryName} split default`"
+                                  class="split-select"
+                                />
+                                <div v-if="override.splitType === 'custom'" class="split-percent">
+                                  <span>Owner</span>
+                                  <UInput
+                                    v-model.number="override.customPercentage"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    step="1"
+                                    :aria-label="`${override.categoryName} owner percentage`"
+                                    class="split-percent__input"
+                                  />
+                                  <span>%</span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="flex justify-end">
+                      <UButton :loading="savingSplitDefaults" @click="saveSplitDefaults">Save Split Defaults</UButton>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section v-if="!isOwner" class="household-block household-block--leave">
+              <UButton color="error" variant="outline" :loading="leavingHousehold" @click="leaveCurrentHousehold">
+                Leave Household
               </UButton>
-            </div>
-
-            <div
-              v-if="invitations.length === 0"
-              class="text-sm text-gray-500 rounded-lg border border-dashed border-gray-300 dark:border-gray-700 px-3 py-4 text-center"
-            >
-              No pending invitations.
-            </div>
-            <div v-else class="space-y-2">
-              <div
-                v-for="invitation in invitations"
-                :key="invitation.id"
-                class="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
-              >
-                <div class="flex items-center justify-between gap-3">
-                  <div class="min-w-0">
-                    <p class="text-sm font-medium truncate">{{ invitation.email }}</p>
-                    <p class="text-xs text-gray-500">Expires {{ formatDateTime(invitation.expiresAt) }}</p>
-                  </div>
-                  <div class="flex gap-2">
-                    <UButton size="xs" variant="outline" @click="copyInviteLink(invitation.inviteUrl)">Copy Link</UButton>
-                    <UButton size="xs" color="error" variant="outline" @click="revokeHouseholdInvitation(invitation.id)">Revoke</UButton>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <h3 class="font-medium">Account Visibility</h3>
-            <div class="space-y-2">
-              <div
-                v-for="account in accounts"
-                :key="account.id"
-                class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2 gap-2"
-              >
-                <div class="min-w-0">
-                  <p class="text-sm font-medium truncate">
-                    {{ account.name }}
-                    <span v-if="account.ownerName && !account.isOwn" class="text-xs text-gray-500">· {{ account.ownerName }}</span>
-                  </p>
-                  <p class="text-xs text-gray-500 capitalize">{{ account.type.replace('_', ' ') }}</p>
-                </div>
-                <USelect
-                  :model-value="account.visibility"
-                  :items="visibilityOptions"
-                  :disabled="!account.isOwn"
-                  class="w-40"
-                  @update:model-value="onAccountVisibilityChange(account.id, $event)"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div class="space-y-3">
-            <h3 class="font-medium">Split Defaults</h3>
-            <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
-                <UFormField label="Global Default" class="sm:col-span-2">
-                  <USelect v-model="splitGlobal.splitType" :items="splitTypeOptions" />
-                </UFormField>
-                <UFormField v-if="splitGlobal.splitType === 'custom'" label="Owner %">
-                  <UInput v-model.number="splitGlobal.customPercentage" type="number" min="0" max="100" step="1" />
-                </UFormField>
-              </div>
-
-              <div class="space-y-2">
-                <div
-                  v-for="override in splitCategoryOverrides"
-                  :key="override.categoryId"
-                  class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
-                >
-                  <UFormField :label="override.categoryName" class="sm:col-span-2">
-                    <USelect v-model="override.splitType" :items="splitTypeOptions" />
-                  </UFormField>
-                  <UFormField v-if="override.splitType === 'custom'" label="Owner %">
-                    <UInput v-model.number="override.customPercentage" type="number" min="0" max="100" step="1" />
-                  </UFormField>
-                </div>
-              </div>
-
-              <div class="flex justify-end">
-                <UButton :loading="savingSplitDefaults" @click="saveSplitDefaults">Save Split Defaults</UButton>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="!isOwner" class="pt-2">
-            <UButton color="error" variant="outline" :loading="leavingHousehold" @click="leaveCurrentHousehold">
-              Leave Household
-            </UButton>
+            </section>
           </div>
         </template>
 
@@ -222,9 +411,9 @@
             </p>
             <UButton size="sm" icon="i-heroicons-arrow-path" @click="fetchHousehold">Refresh</UButton>
           </div>
-        </template>
-      </UCard>
-    </section>
+          </template>
+        </UCard>
+      </section>
 
     <!-- Add / Edit Account Modal -->
     <UModal v-model:open="showModal" :title="editingAccount ? 'Edit Account' : 'Add Account'">
@@ -292,259 +481,346 @@
       </template>
     </UModal>
 
-    <!-- SimpleFIN Section -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Bank Sync (SimpleFIN)</h2>
+    <!-- Sync + Mapping Section -->
+    <section id="sync" class="settings-section">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">Connected banks</p>
+          <h2 class="section-title">Bank Sync & Account Mapping</h2>
+          <p class="section-copy">Connect your feed, map each account, then run a sync from one workspace.</p>
+        </div>
       </div>
 
-      <UCard>
+      <UCard class="settings-card sync-workspace-card">
         <div v-if="loadingSyncStatus" class="flex items-center gap-2 text-sm text-gray-500 py-1">
           <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
           <span>Checking SimpleFIN connection...</span>
         </div>
 
         <template v-else>
-        <!-- Disconnected state -->
-        <div v-if="!syncStatus.connected" class="space-y-4">
-          <p class="text-sm text-gray-500">
-            Paste your SimpleFIN Setup Token below. Get one at
-            <a href="https://beta-bridge.simplefin.org" target="_blank" class="text-amber-600 dark:text-amber-400 underline">beta-bridge.simplefin.org</a>.
-          </p>
-          <UFormField label="Setup Token">
-            <UInput
-              v-model="setupToken"
-              type="password"
-              placeholder="Paste your SimpleFIN setup token"
-            />
-          </UFormField>
-          <p v-if="claimError" class="text-red-500 text-sm">{{ claimError }}</p>
-          <div class="flex justify-end">
-            <UButton :loading="claiming" @click="claimToken">Connect</UButton>
+          <div v-if="!syncStatus.connected" class="sync-connect">
+            <p class="text-sm text-gray-500">
+              Paste your SimpleFIN Setup Token below. Get one at
+              <a href="https://beta-bridge.simplefin.org" target="_blank" class="text-amber-600 dark:text-amber-400 underline">beta-bridge.simplefin.org</a>.
+            </p>
+            <UFormField label="Setup Token">
+              <UInput
+                v-model="setupToken"
+                type="password"
+                placeholder="Paste your SimpleFIN setup token"
+              />
+            </UFormField>
+            <p v-if="claimError" class="text-red-500 text-sm">{{ claimError }}</p>
+            <div class="flex justify-end">
+              <UButton :loading="claiming" @click="claimToken">Connect</UButton>
+            </div>
           </div>
-        </div>
+          <div v-else class="sync-workflow">
+            <div class="sync-status-row">
+              <UBadge color="success" variant="soft">Connected</UBadge>
+              <span class="text-sm text-gray-500">
+                Last synced: {{ formatLastSynced(syncStatus.lastSyncedAt) }}
+              </span>
+              <UBadge
+                :color="syncStatusColor(syncStatus.syncStatus)"
+                variant="soft"
+              >
+                {{ syncStatus.syncStatus }}
+              </UBadge>
+            </div>
 
-        <!-- Connected state -->
-        <div v-else class="space-y-4">
-          <div class="flex flex-wrap items-center gap-3">
-            <UBadge color="success" variant="soft">Connected</UBadge>
-            <span class="text-sm text-gray-500">
-              Last synced: {{ formatLastSynced(syncStatus.lastSyncedAt) }}
-            </span>
-            <UBadge
-              :color="syncStatusColor(syncStatus.syncStatus)"
-              variant="soft"
-            >
-              {{ syncStatus.syncStatus }}
-            </UBadge>
+            <p v-if="syncStatus.syncStatus === 'error' && syncStatus.errorMessage" class="text-red-500 text-sm">
+              {{ syncStatus.errorMessage }}
+            </p>
+
+            <div class="sync-actions">
+              <UButton :loading="syncing" :disabled="syncing" icon="i-heroicons-arrow-path" @click="syncNow">
+                Sync Transactions & Balances
+              </UButton>
+              <UButton
+                color="error"
+                variant="outline"
+                @click="confirmDisconnect"
+              >
+                Disconnect
+              </UButton>
+            </div>
+
+            <p class="text-xs text-gray-500">
+              Map your accounts first, then run sync to pull transactions and refresh balances.
+            </p>
+
+            <div class="sync-mapping-shell">
+              <div class="sync-mapping-header">
+                <div>
+                  <h3 class="sync-mapping-title">Account Mapping</h3>
+                  <p class="sync-mapping-copy">Link each imported bank account to its BudgetPulse destination.</p>
+                </div>
+                <UButton
+                  size="sm"
+                  variant="outline"
+                  icon="i-heroicons-arrow-path"
+                  :loading="loadingSimplefinAccounts"
+                  :disabled="loadingSimplefinAccounts"
+                  @click="loadSimplefinAccounts"
+                >
+                  {{ hasLoadedSimplefinAccounts ? 'Refresh Accounts' : 'Load Accounts' }}
+                </UButton>
+              </div>
+
+              <div v-if="loadingSimplefinAccounts" class="sync-mapping-state">
+                <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
+                <span>Loading SimpleFIN accounts...</span>
+              </div>
+
+              <div v-else-if="!hasLoadedSimplefinAccounts" class="sync-mapping-state sync-mapping-state--idle">
+                <p>SimpleFIN accounts are not loaded yet.</p>
+                <UButton size="sm" variant="soft" icon="i-heroicons-arrow-path" @click="loadSimplefinAccounts">
+                  Load Accounts
+                </UButton>
+              </div>
+
+              <p v-else-if="simplefinAccountsError" class="sync-mapping-state sync-mapping-state--error">
+                {{ simplefinAccountsError }}
+              </p>
+
+              <p v-else-if="simplefinAccounts.length === 0" class="sync-mapping-state sync-mapping-state--empty">
+                No SimpleFIN accounts found. Try syncing first.
+              </p>
+
+              <div v-else class="sync-mapping-list">
+                <div v-if="mappedSimplefinAccounts.length > 0" class="sync-mapping-summary">
+                  <p class="sync-mapping-summary__title">Mapped pairs</p>
+                  <div class="sync-mapping-summary__list">
+                    <p
+                      v-for="mappedAccount in mappedSimplefinAccounts"
+                      :key="`mapped-${mappedAccount.id}`"
+                      class="sync-mapping-summary__item"
+                    >
+                      <span>{{ mappedAccount.name }}</span>
+                      <UIcon name="i-heroicons-arrow-right-16-solid" class="size-3.5" />
+                      <strong>{{ mappedInternalAccountName(mappedAccount) }}</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <article
+                  v-for="sfAccount in simplefinAccounts"
+                  :key="sfAccount.id"
+                  class="sync-mapping-row"
+                >
+                  <div class="sync-mapping-row__meta">
+                    <p class="sync-mapping-row__name">{{ sfAccount.name }}</p>
+                    <p class="sync-mapping-row__institution">{{ sfAccount.org.name || sfAccount.org.domain }}</p>
+                    <div class="sync-mapping-row__balance">
+                      <span>{{ formatDollars(sfAccount.balance) }}</span>
+                      <UBadge variant="soft" size="xs">{{ sfAccount.type }}</UBadge>
+                    </div>
+                  </div>
+
+                  <div v-if="!sfAccount.mapped" class="sync-mapping-row__controls">
+                    <USelect
+                      :model-value="selectedMappingAccountId(sfAccount.id)"
+                      :items="accountSelectOptions"
+                      placeholder="Select account"
+                      class="sync-mapping-select"
+                      :disabled="Boolean(mappingInProgress[sfAccount.id])"
+                      @update:model-value="updateMappingSelection(sfAccount.id, $event)"
+                    />
+                    <UButton
+                      size="sm"
+                      :loading="Boolean(mappingInProgress[sfAccount.id])"
+                      :disabled="!canMapAccount(sfAccount.id)"
+                      @click="mapAccount(sfAccount.id)"
+                    >
+                      Map
+                    </UButton>
+                    <UButton
+                      size="sm"
+                      variant="outline"
+                      :disabled="Boolean(mappingInProgress[sfAccount.id])"
+                      @click="mapAccountCreateNew(sfAccount.id)"
+                    >
+                      Create New
+                    </UButton>
+                  </div>
+
+                  <div v-else class="sync-mapping-row__mapped">
+                    <span class="sync-mapping-row__mapped-label">
+                      Mapped to: <strong>{{ mappedInternalAccountName(sfAccount) }}</strong>
+                    </span>
+                    <UButton
+                      size="sm"
+                      color="error"
+                      variant="outline"
+                      @click="sfAccount.mappedAccountId && unmapAccount(sfAccount)"
+                    >
+                      Unmap
+                    </UButton>
+                  </div>
+                </article>
+              </div>
+            </div>
           </div>
-
-          <p v-if="syncStatus.syncStatus === 'error' && syncStatus.errorMessage" class="text-red-500 text-sm">
-            {{ syncStatus.errorMessage }}
-          </p>
-
-          <div class="flex gap-2">
-            <UButton :loading="syncing" :disabled="syncing" icon="i-heroicons-arrow-path" @click="syncNow">
-              Sync Transactions & Balances
-            </UButton>
-            <UButton color="error" variant="outline" @click="confirmDisconnect">
-              Disconnect
-            </UButton>
-          </div>
-          <p class="text-xs text-gray-500">
-            Sync pulls latest transactions and updates balances for mapped accounts.
-          </p>
-        </div>
         </template>
       </UCard>
     </section>
 
-    <!-- Account Mapping Section -->
-    <section v-if="syncStatus.connected">
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Account Mapping</h2>
-        <UButton
-          size="sm"
-          variant="outline"
-          icon="i-heroicons-arrow-path"
-          :loading="loadingSimplefinAccounts"
-          :disabled="loadingSimplefinAccounts"
-          @click="loadSimplefinAccounts"
-        >
-          {{ hasLoadedSimplefinAccounts ? 'Refresh Accounts' : 'Load Accounts' }}
-        </UButton>
-      </div>
-      <p class="text-sm text-gray-500 mb-4">Map your SimpleFIN bank accounts to BudgetPulse accounts.</p>
-      <p class="text-xs text-gray-500 mb-4">Mapping does not auto-sync to save quota. Use "Sync Transactions & Balances" after finishing your mappings.</p>
-
-      <UCard v-if="loadingSimplefinAccounts">
-        <div class="flex items-center justify-center gap-2 text-sm text-gray-500 py-4">
-          <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
-          <span>Loading SimpleFIN accounts...</span>
-        </div>
-      </UCard>
-
-      <UCard v-else-if="!hasLoadedSimplefinAccounts">
-        <div class="text-center py-4 space-y-3">
-          <p class="text-sm text-gray-500">SimpleFIN accounts are not loaded yet.</p>
-          <UButton size="sm" variant="soft" icon="i-heroicons-arrow-path" @click="loadSimplefinAccounts">
-            Load Accounts
-          </UButton>
-        </div>
-      </UCard>
-
-      <UCard v-else-if="simplefinAccountsError">
-        <p class="text-center text-red-500 py-4 text-sm">{{ simplefinAccountsError }}</p>
-      </UCard>
-
-      <UCard v-else-if="simplefinAccounts.length === 0">
-        <p class="text-center text-gray-500 py-4">No SimpleFIN accounts found. Try syncing first.</p>
-      </UCard>
-
-      <div v-else class="space-y-3">
-        <UCard v-for="sfAccount in simplefinAccounts" :key="sfAccount.id">
-          <div class="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div class="flex-1 space-y-1">
-              <div class="font-medium">{{ sfAccount.name }}</div>
-              <div class="text-sm text-gray-500">{{ sfAccount.org.name || sfAccount.org.domain }}</div>
-              <div class="flex items-center gap-2">
-                <span class="text-sm">{{ formatDollars(sfAccount.balance) }}</span>
-                <UBadge variant="soft" size="xs">{{ sfAccount.type }}</UBadge>
-              </div>
-            </div>
-
-            <div v-if="!sfAccount.mapped" class="flex items-center gap-2 flex-wrap">
-              <USelect
-                :model-value="selectedMappingAccountId(sfAccount.id)"
-                :items="accountSelectOptions"
-                placeholder="Select account"
-                class="min-w-40"
-                :disabled="Boolean(mappingInProgress[sfAccount.id])"
-                @update:model-value="updateMappingSelection(sfAccount.id, $event)"
-              />
-              <UButton
-                size="sm"
-                :loading="Boolean(mappingInProgress[sfAccount.id])"
-                :disabled="!canMapAccount(sfAccount.id)"
-                @click="mapAccount(sfAccount.id)"
-              >
-                Map
-              </UButton>
-              <UButton
-                size="sm"
-                variant="outline"
-                :disabled="Boolean(mappingInProgress[sfAccount.id])"
-                @click="mapAccountCreateNew(sfAccount.id)"
-              >
-                Create New
-              </UButton>
-            </div>
-
-            <div v-else class="flex items-center gap-2">
-              <span class="text-sm text-gray-600 dark:text-gray-400">
-                Mapped to: <strong>{{ accountNameById(sfAccount.mappedAccountId) }}</strong>
-              </span>
-              <UButton
-                size="sm"
-                color="error"
-                variant="outline"
-                @click="sfAccount.mappedAccountId && unmapAccount(sfAccount)"
-              >
-                Unmap
-              </UButton>
-            </div>
-          </div>
-        </UCard>
-      </div>
-    </section>
-
     <!-- Categories Section -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Categories</h2>
-        <UButton icon="i-heroicons-plus" size="sm" @click="openCategoryEditor()">
+    <section id="categories" class="settings-section">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">Classification</p>
+          <h2 class="section-title">Categories</h2>
+          <p class="section-copy">Shape how expenses are grouped so reports stay meaningful.</p>
+        </div>
+        <UButton icon="i-heroicons-plus" size="sm" color="warning" @click="openCategoryEditor()">
           Add Category
         </UButton>
       </div>
-      <p class="text-sm text-gray-500 mb-4">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
+      <p class="text-sm text-gray-500 mb-5">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
 
-      <UCard>
+      <UCard class="settings-card categories-card">
         <div v-if="categories.length === 0" class="text-sm text-gray-500 text-center py-4">
           No categories yet.
         </div>
 
-        <div v-else class="space-y-4">
-          <div
-            v-for="group in categoryGroups"
-            :key="group.parent.id"
-            class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2"
-          >
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
-                <p class="font-medium text-sm truncate">{{ group.parent.name }}</p>
-                <p class="text-xs text-gray-500">{{ group.children.length }} sub-categories</p>
-              </div>
-              <div class="flex gap-2">
-                <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(group.parent)">
-                  Edit
-                </UButton>
-                <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(group.parent)">
-                  Delete
-                </UButton>
-              </div>
-            </div>
-
-            <div class="space-y-2 pl-3 border-l border-gray-200 dark:border-gray-700">
-              <div
-                v-for="child in group.children"
-                :key="child.id"
-                class="flex items-center justify-between gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2"
-              >
-                <p class="text-sm truncate">{{ child.name }}</p>
-                <div class="flex gap-2">
-                  <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(child)">
-                    Edit
-                  </UButton>
-                  <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(child)">
-                    Delete
-                  </UButton>
-                </div>
-              </div>
-            </div>
+        <div v-else class="categories-ledger">
+          <div class="categories-toolbar">
+            <UInput
+              v-model="categorySearch"
+              class="categories-toolbar__search"
+              icon="i-heroicons-magnifying-glass-20-solid"
+              placeholder="Search categories or groups"
+            />
+            <UCheckbox v-model="leafOnlyView" label="Leaf categories only" />
+            <UBadge variant="soft" color="neutral">
+              {{ visibleCategoryCount }} shown
+            </UBadge>
           </div>
 
-          <div v-if="ungroupedCategories.length > 0" class="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
-            <p class="text-xs uppercase tracking-wide text-gray-500 mb-2">Ungrouped</p>
-            <div class="space-y-2">
-              <div
-                v-for="category in ungroupedCategories"
-                :key="category.id"
-                class="flex items-center justify-between gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2"
-              >
-                <p class="text-sm truncate">{{ category.name }}</p>
-                <div class="flex gap-2">
-                  <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(category)">
-                    Edit
-                  </UButton>
-                  <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(category)">
-                    Delete
-                  </UButton>
-                </div>
-              </div>
-            </div>
+          <div class="categories-table-shell">
+            <table class="categories-table">
+              <thead>
+                <tr>
+                  <th>Display Name</th>
+                  <th>Group</th>
+                  <th>Budget / Month</th>
+                  <th>Essential</th>
+                  <th>Shared</th>
+                  <th>Assignable</th>
+                  <th class="categories-table__actions-head">Actions</th>
+                </tr>
+              </thead>
+              <tbody v-if="categoryDisplayRows.length > 0">
+                <tr
+                  v-for="row in categoryDisplayRows"
+                  :key="row.key"
+                  :class="[
+                    'categories-row',
+                    `categories-row--${row.kind}`,
+                  ]"
+                >
+                  <td v-if="row.kind === 'section'" colspan="7" class="categories-section-row">
+                    {{ row.label }}
+                  </td>
+
+                  <template v-else>
+                    <td>
+                      <div class="categories-name-wrap">
+                        <p
+                          :class="[
+                            'categories-name',
+                            {
+                              'categories-name--group': row.kind === 'parent',
+                              'categories-name--child': row.kind === 'child',
+                            },
+                          ]"
+                        >
+                          {{ row.category.name }}
+                        </p>
+                        <p class="categories-meta">
+                          <template v-if="row.kind === 'parent'">
+                            {{ row.totalChildren }} sub-categories
+                          </template>
+                          <template v-else-if="row.kind === 'child'">
+                            Nested under {{ row.groupName }}
+                          </template>
+                          <template v-else>
+                            Standalone leaf category
+                          </template>
+                        </p>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="categories-cell-muted">
+                        {{
+                          row.kind === 'parent'
+                            ? 'Group'
+                            : row.kind === 'child'
+                              ? row.groupName
+                              : 'Ungrouped'
+                        }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="categories-cell-value">
+                        {{ formatDollars(row.category.budgetAmount / 100) }}
+                      </span>
+                    </td>
+                    <td>
+                      <span :class="['categories-pill', row.category.isEssential ? 'is-on' : 'is-off']">
+                        {{ row.category.isEssential ? 'Yes' : 'No' }}
+                      </span>
+                    </td>
+                    <td>
+                      <span :class="['categories-pill', row.category.isHousehold ? 'is-on' : 'is-off']">
+                        {{ row.category.isHousehold ? 'Yes' : 'No' }}
+                      </span>
+                    </td>
+                    <td>
+                      <span :class="['categories-pill', row.category.isAssignable ? 'is-on' : 'is-off']">
+                        {{ row.category.isAssignable ? 'Yes' : 'No' }}
+                      </span>
+                    </td>
+                    <td class="categories-actions-cell">
+                      <div class="categories-actions">
+                        <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(row.category)">
+                          Edit
+                        </UButton>
+                        <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(row.category)">
+                          Delete
+                        </UButton>
+                      </div>
+                    </td>
+                  </template>
+                </tr>
+              </tbody>
+              <tbody v-else>
+                <tr>
+                  <td colspan="7" class="categories-empty-state">
+                    No categories match your filters.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </UCard>
     </section>
 
     <!-- Categorization Rules Section -->
-    <section>
-      <div class="flex items-center justify-between mb-4">
-        <h2 class="text-xl font-semibold">Auto-Categorization Rules</h2>
+    <section id="rules" class="settings-section">
+      <div class="section-header">
+        <div>
+          <p class="section-kicker">Automation</p>
+          <h2 class="section-title">Auto-Categorization Rules</h2>
+          <p class="section-copy">Define text patterns that auto-tag transactions during sync.</p>
+        </div>
       </div>
-      <p class="text-sm text-gray-500 mb-4">Transactions matching these patterns will be automatically categorized during sync.</p>
+      <p class="text-sm text-gray-500 mb-5">Transactions matching these patterns will be automatically categorized during sync.</p>
 
-      <UCard>
+      <UCard class="settings-card">
         <UTable v-if="categorizationRules.length > 0" :data="categorizationRules" :columns="rulesColumns">
           <template #actions-cell="{ row }">
             <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="deleteRule(row.original.id)">
@@ -667,10 +943,12 @@
         </div>
       </template>
     </UModal>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { refDebounced, useStorage } from '@vueuse/core'
 import {
   buildGroupedLeafCategoryItems,
   buildTopLevelCategoryItems,
@@ -774,6 +1052,14 @@ const inviting = ref(false)
 const latestInviteLink = ref('')
 const leavingHousehold = ref(false)
 const savingSplitDefaults = ref(false)
+type HouseholdPanelKey = 'identity' | 'accounts' | 'people' | 'split'
+const householdPanels = useStorage<Record<HouseholdPanelKey, boolean>>('settings-household-panels', {
+  identity: true,
+  accounts: true,
+  people: true,
+  split: true,
+})
+const splitOverridesExpanded = useStorage('settings-split-overrides-expanded', true)
 
 const splitTypeOptions = [
   { label: 'Equal', value: 'equal' },
@@ -793,6 +1079,37 @@ const splitCategoryOverrides = ref<Array<{
   splitType: 'equal' | 'custom' | 'mine' | 'theirs'
   customPercentage: number
 }>>([])
+const splitOverrideSearch = ref('')
+const splitOverridesCustomOnly = ref(false)
+const debouncedSplitOverrideSearch = refDebounced(splitOverrideSearch, 120)
+const normalizedSplitOverrideSearch = computed(() => debouncedSplitOverrideSearch.value.trim().toLowerCase())
+const customSplitOverrideCount = computed(() =>
+  splitCategoryOverrides.value.filter(override => override.splitType === 'custom').length,
+)
+const visibleSplitCategoryOverrides = computed(() =>
+  splitCategoryOverrides.value.filter((override) => {
+    if (splitOverridesCustomOnly.value && override.splitType !== 'custom') {
+      return false
+    }
+
+    if (!normalizedSplitOverrideSearch.value) {
+      return true
+    }
+
+    return override.categoryName.toLowerCase().includes(normalizedSplitOverrideSearch.value)
+  }),
+)
+
+function isHouseholdPanelOpen(key: HouseholdPanelKey): boolean {
+  return householdPanels.value[key] !== false
+}
+
+function toggleHouseholdPanel(key: HouseholdPanelKey) {
+  householdPanels.value = {
+    ...householdPanels.value,
+    [key]: !isHouseholdPanelOpen(key),
+  }
+}
 
 function formatDollars(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
@@ -897,8 +1214,10 @@ async function deleteAccount() {
 async function loadAccounts() {
   try {
     accounts.value = await $fetch<Account[]>('/api/accounts')
+    syncSimplefinMappedAccountNames()
   } catch {
     accounts.value = []
+    syncSimplefinMappedAccountNames()
   }
 }
 
@@ -1083,6 +1402,7 @@ interface SimplefinAccount {
   currency: string
   mapped: boolean
   mappedAccountId?: string
+  mappedAccountName?: string
 }
 
 const syncStatus = ref<SyncStatus>({
@@ -1096,6 +1416,10 @@ const simplefinAccounts = ref<SimplefinAccount[]>([])
 const loadingSimplefinAccounts = ref(false)
 const hasLoadedSimplefinAccounts = ref(false)
 const simplefinAccountsError = ref('')
+const simplefinAccountsCacheByUser = useStorage<Record<string, SimplefinAccount[]>>(
+  'settings-simplefin-accounts-cache-v1',
+  {},
+)
 const mappingSelections = ref<Record<string, string>>({})
 const mappingInProgress = ref<Record<string, boolean>>({})
 
@@ -1108,6 +1432,40 @@ const syncing = ref(false)
 const showDisconnectModal = ref(false)
 const disconnecting = ref(false)
 const disconnectError = ref('')
+
+function currentSimplefinCacheKey(): string | null {
+  return user.value?.id ?? null
+}
+
+function hydrateSimplefinAccountsFromCache() {
+  const key = currentSimplefinCacheKey()
+  if (!key || !syncStatus.value.connected) return
+  if (!(key in simplefinAccountsCacheByUser.value)) return
+
+  const cached = simplefinAccountsCacheByUser.value[key] ?? []
+  simplefinAccounts.value = cached.map(withMappedAccountName)
+  hasLoadedSimplefinAccounts.value = true
+  simplefinAccountsError.value = ''
+}
+
+function persistSimplefinAccountsCache() {
+  const key = currentSimplefinCacheKey()
+  if (!key || !syncStatus.value.connected || !hasLoadedSimplefinAccounts.value) return
+
+  simplefinAccountsCacheByUser.value = {
+    ...simplefinAccountsCacheByUser.value,
+    [key]: simplefinAccounts.value,
+  }
+}
+
+function clearSimplefinAccountsCache() {
+  const key = currentSimplefinCacheKey()
+  if (!key || !(key in simplefinAccountsCacheByUser.value)) return
+
+  const nextCache = { ...simplefinAccountsCacheByUser.value }
+  delete nextCache[key]
+  simplefinAccountsCacheByUser.value = nextCache
+}
 
 function formatLastSynced(dateStr: string | null): string {
   if (!dateStr) return 'Never'
@@ -1125,6 +1483,9 @@ async function loadSyncStatus() {
   loadingSyncStatus.value = true
   try {
     syncStatus.value = await $fetch<SyncStatus>('/api/sync/status')
+    if (syncStatus.value.connected && !hasLoadedSimplefinAccounts.value) {
+      hydrateSimplefinAccountsFromCache()
+    }
   } catch {
     syncStatus.value = { connected: false, lastSyncedAt: null, syncStatus: 'idle', errorMessage: null }
   } finally {
@@ -1142,8 +1503,10 @@ async function loadSimplefinAccounts() {
   loadingSimplefinAccounts.value = true
   simplefinAccountsError.value = ''
   try {
-    simplefinAccounts.value = await $fetch<SimplefinAccount[]>('/api/sync/accounts')
+    const incoming = await $fetch<SimplefinAccount[]>('/api/sync/accounts')
+    simplefinAccounts.value = incoming.map(withMappedAccountName)
     hasLoadedSimplefinAccounts.value = true
+    persistSimplefinAccountsCache()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     simplefinAccountsError.value = e?.data?.statusMessage ?? 'Failed to load SimpleFIN accounts.'
@@ -1209,6 +1572,7 @@ async function disconnect() {
     simplefinAccounts.value = []
     hasLoadedSimplefinAccounts.value = false
     simplefinAccountsError.value = ''
+    clearSimplefinAccountsCache()
     await loadSyncStatus()
     toast.add({ title: 'Disconnected from SimpleFIN', color: 'neutral' })
   } catch (err: unknown) {
@@ -1261,15 +1625,17 @@ function upsertAccount(next: Account) {
   } else {
     accounts.value[idx] = next
   }
+  syncSimplefinMappedAccountNames()
 }
 
-function markSimplefinAccountMapped(simplefinAccountId: string, mappedAccountId: string) {
+function markSimplefinAccountMapped(simplefinAccountId: string, mappedAccountId: string, mappedAccountName?: string) {
   simplefinAccounts.value = simplefinAccounts.value.map((account) => {
     if (account.id !== simplefinAccountId) return account
     return {
       ...account,
       mapped: true,
       mappedAccountId,
+      mappedAccountName: mappedAccountName ?? accountNameById(mappedAccountId),
     }
   })
 }
@@ -1281,6 +1647,7 @@ function markSimplefinAccountUnmapped(simplefinAccountId: string) {
       ...account,
       mapped: false,
       mappedAccountId: undefined,
+      mappedAccountName: undefined,
     }
   })
 }
@@ -1292,6 +1659,7 @@ function markSimplefinAccountUnmappedByMappedAccountId(accountId: string) {
       ...account,
       mapped: false,
       mappedAccountId: undefined,
+      mappedAccountName: undefined,
     }
   })
 }
@@ -1325,6 +1693,33 @@ function accountNameById(id?: string): string {
   return accounts.value.find((a) => a.id === id)?.name ?? id
 }
 
+function mappedInternalAccountName(sfAccount: SimplefinAccount): string {
+  if (!sfAccount.mappedAccountId) return '—'
+  return sfAccount.mappedAccountName ?? accountNameById(sfAccount.mappedAccountId)
+}
+
+function withMappedAccountName(sfAccount: SimplefinAccount): SimplefinAccount {
+  if (!sfAccount.mapped || !sfAccount.mappedAccountId) {
+    return {
+      ...sfAccount,
+      mappedAccountName: undefined,
+    }
+  }
+  return {
+    ...sfAccount,
+    mappedAccountName: accountNameById(sfAccount.mappedAccountId),
+  }
+}
+
+function syncSimplefinMappedAccountNames() {
+  if (simplefinAccounts.value.length === 0) return
+  simplefinAccounts.value = simplefinAccounts.value.map(withMappedAccountName)
+}
+
+const mappedSimplefinAccounts = computed(() =>
+  simplefinAccounts.value.filter(account => account.mapped && Boolean(account.mappedAccountId)),
+)
+
 async function mapAccount(simplefinAccountId: string) {
   const budgetpulseAccountId = selectedMappingAccountId(simplefinAccountId)
   if (!budgetpulseAccountId) return
@@ -1335,13 +1730,8 @@ async function mapAccount(simplefinAccountId: string) {
       body: { simplefinAccountId, budgetpulseAccountId, skipSync: true },
     })
     upsertAccount(result)
-    markSimplefinAccountMapped(simplefinAccountId, result.id)
+    markSimplefinAccountMapped(simplefinAccountId, result.id, result.name)
     mappingSelections.value[simplefinAccountId] = ''
-
-    if (result.syncTriggered) {
-      await Promise.all([loadSyncStatus(), loadAccounts()])
-      refreshSimplefinBalancesFromMappedAccounts()
-    }
 
     if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
@@ -1371,13 +1761,8 @@ async function mapAccountCreateNew(simplefinAccountId: string) {
       },
     })
     upsertAccount(result)
-    markSimplefinAccountMapped(simplefinAccountId, result.id)
+    markSimplefinAccountMapped(simplefinAccountId, result.id, result.name)
     mappingSelections.value[simplefinAccountId] = ''
-
-    if (result.syncTriggered) {
-      await Promise.all([loadSyncStatus(), loadAccounts()])
-      refreshSimplefinBalancesFromMappedAccounts()
-    }
 
     if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
@@ -1438,6 +1823,30 @@ interface Category extends CategoryOptionItem {
   hasChildren?: boolean
 }
 
+type CategoryDisplayRow =
+  | {
+    kind: 'section'
+    key: string
+    label: string
+  }
+  | {
+    kind: 'parent'
+    key: string
+    category: Category
+    totalChildren: number
+  }
+  | {
+    kind: 'child'
+    key: string
+    category: Category
+    groupName: string
+  }
+  | {
+    kind: 'leaf'
+    key: string
+    category: Category
+  }
+
 const categorizationRules = ref<CategorizationRule[]>([])
 const categories = ref<Category[]>([])
 const addingRule = ref(false)
@@ -1451,9 +1860,12 @@ const categoryFormError = ref('')
 const categoryDeleteError = ref('')
 const editingCategoryId = ref<string | null>(null)
 const deletingCategoryTarget = ref<Category | null>(null)
+const categorySearch = ref('')
+const leafOnlyView = ref(false)
+const NO_PARENT_GROUP_VALUE = '__no_parent_group__'
 const categoryForm = ref({
   name: '',
-  parentId: '',
+  parentId: NO_PARENT_GROUP_VALUE,
   budgetAmount: 0,
   isEssential: false,
   isHousehold: false,
@@ -1484,8 +1896,95 @@ const assignableCategories = computed(() =>
 )
 
 const categoryHierarchy = computed(() => getCategoryHierarchy(categories.value))
-const categoryGroups = computed(() => categoryHierarchy.value.groups)
-const ungroupedCategories = computed(() => categoryHierarchy.value.ungroupedLeaf)
+const categoryGroups = computed(() =>
+  categoryHierarchy.value.groups.map(group => ({
+    parent: group.parent as Category,
+    children: group.children as Category[],
+  })),
+)
+const ungroupedCategories = computed(() => categoryHierarchy.value.ungroupedLeaf as Category[])
+const debouncedCategorySearch = refDebounced(categorySearch, 120)
+const normalizedCategorySearch = computed(() => debouncedCategorySearch.value.trim().toLowerCase())
+
+function isCategoryAssignable(category: Category): boolean {
+  if (typeof category.isAssignable === 'boolean') {
+    return category.isAssignable
+  }
+  return !categoryParentIdSet.value.has(category.id)
+}
+
+function withAssignable(category: Category): Category {
+  if (typeof category.isAssignable === 'boolean') {
+    return category
+  }
+  return {
+    ...category,
+    isAssignable: isCategoryAssignable(category),
+  }
+}
+
+function categoryMatchesQuery(category: Category, groupName?: string): boolean {
+  if (!normalizedCategorySearch.value) return true
+  const query = normalizedCategorySearch.value
+  return category.name.toLowerCase().includes(query)
+    || (groupName?.toLowerCase().includes(query) ?? false)
+}
+
+const categoryDisplayRows = computed<CategoryDisplayRow[]>(() => {
+  const rows: CategoryDisplayRow[] = []
+  const hasQuery = normalizedCategorySearch.value.length > 0
+
+  for (const group of categoryGroups.value) {
+    const parent = group.parent
+    const children = group.children
+    const parentMatches = categoryMatchesQuery(parent)
+    const visibleChildren = children.filter((child) => {
+      if (!hasQuery) return true
+      return parentMatches || categoryMatchesQuery(child, parent.name)
+    })
+
+    if (!leafOnlyView.value && (parentMatches || visibleChildren.length > 0 || !hasQuery)) {
+      rows.push({
+        kind: 'parent',
+        key: `parent-${parent.id}`,
+        category: withAssignable(parent),
+        totalChildren: children.length,
+      })
+    }
+
+    for (const child of visibleChildren) {
+      rows.push({
+        kind: 'child',
+        key: `child-${child.id}`,
+        category: withAssignable(child),
+        groupName: parent.name,
+      })
+    }
+  }
+
+  const visibleUngrouped = ungroupedCategories.value.filter(category => categoryMatchesQuery(category))
+  if (visibleUngrouped.length > 0) {
+    rows.push({
+      kind: 'section',
+      key: 'section-ungrouped',
+      label: 'Ungrouped',
+    })
+
+    for (const category of visibleUngrouped) {
+      rows.push({
+        kind: 'leaf',
+        key: `leaf-${category.id}`,
+        category: withAssignable(category),
+      })
+    }
+  }
+
+  return rows
+})
+
+const visibleCategoryCount = computed(() =>
+  categoryDisplayRows.value.filter(row => row.kind !== 'section').length,
+)
 
 const categorySelectOptions = computed(() =>
   buildGroupedLeafCategoryItems(categories.value),
@@ -1495,7 +1994,7 @@ const topLevelCategoryOptions = computed(() =>
   buildTopLevelCategoryItems(
     categories.value.filter(category => category.id !== editingCategoryId.value),
     {
-      emptyOption: { label: 'No parent group', value: '' },
+      emptyOption: { label: 'No parent group', value: NO_PARENT_GROUP_VALUE },
     },
   ),
 )
@@ -1538,7 +2037,7 @@ function openCategoryEditor(category?: Category) {
 
   categoryForm.value = {
     name: category?.name ?? '',
-    parentId: category?.parentId ?? '',
+    parentId: category?.parentId ?? NO_PARENT_GROUP_VALUE,
     budgetAmount: category ? category.budgetAmount / 100 : 0,
     isEssential: category?.isEssential ?? false,
     isHousehold: category?.isHousehold ?? false,
@@ -1573,7 +2072,10 @@ async function saveCategory() {
 
   const payload: Record<string, unknown> = {
     name: categoryForm.value.name.trim(),
-    parentId: categoryForm.value.parentId || null,
+    parentId:
+      !categoryForm.value.parentId || categoryForm.value.parentId === NO_PARENT_GROUP_VALUE
+        ? null
+        : categoryForm.value.parentId,
     budgetAmount: Math.round((categoryForm.value.budgetAmount || 0) * 100),
     isEssential: categoryForm.value.isEssential,
   }
@@ -1666,6 +2168,9 @@ onMounted(async () => {
     loadCategorizationRules(),
     fetchHousehold(),
   ])
+  if (syncStatus.value.connected && !hasLoadedSimplefinAccounts.value) {
+    hydrateSimplefinAccountsFromCache()
+  }
   syncHouseholdDrafts()
 })
 
@@ -1682,14 +2187,1035 @@ watch(showInviteModal, (open) => {
   inviteError.value = ''
   latestInviteLink.value = ''
 })
+
+watch(
+  simplefinAccounts,
+  () => {
+    persistSimplefinAccountsCache()
+  },
+  { deep: true },
+)
+
+watch(
+  () => user.value?.id,
+  () => {
+    if (syncStatus.value.connected && !hasLoadedSimplefinAccounts.value) {
+      hydrateSimplefinAccountsFromCache()
+    }
+  },
+)
 </script>
 
 <style scoped>
+.settings-page {
+  width: min(74rem, 100%);
+  margin-inline: auto;
+  padding: clamp(1rem, 2vw, 2rem);
+  display: grid;
+  gap: clamp(1.1rem, 1.6vw, 1.75rem);
+}
+
+.settings-hero {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 1.6vw, 1.4rem);
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 18%, transparent);
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle at 95% 10%, color-mix(in oklch, var(--color-primary-500) 18%, transparent) 0%, transparent 44%),
+    linear-gradient(145deg, color-mix(in oklch, var(--color-gray-950) 86%, black), color-mix(in oklch, var(--color-gray-900) 84%, var(--color-primary-500) 8%));
+  box-shadow: 0 20px 44px -34px color-mix(in oklch, var(--color-gray-950) 94%, black);
+}
+
+.settings-hero__content {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-kicker {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-primary-400) 72%, var(--color-gray-300));
+}
+
+.settings-title {
+  margin: 0;
+  font-size: clamp(1.55rem, 2.2vw, 2.2rem);
+  line-height: 1.1;
+  color: color-mix(in oklch, white 92%, var(--color-primary-200));
+}
+
+.settings-subtitle {
+  margin: 0;
+  max-width: 62ch;
+  color: color-mix(in oklch, var(--color-gray-300) 88%, var(--color-primary-200));
+}
+
+.settings-metrics {
+  margin: 0;
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(8.8rem, 1fr));
+}
+
+.settings-metric {
+  padding: 0.7rem 0.8rem;
+  border-radius: 0.8rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background: color-mix(in oklch, var(--color-gray-950) 72%, var(--color-primary-500) 9%);
+}
+
+.settings-metric dt {
+  margin: 0;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-300));
+}
+
+.settings-metric dd {
+  margin: 0.2rem 0 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: color-mix(in oklch, var(--color-gray-50) 94%, var(--color-primary-100));
+}
+
+.settings-nav {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border-radius: 0.85rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 20%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 88%, black);
+  backdrop-filter: blur(6px);
+}
+
+.settings-nav a {
+  border-radius: 999px;
+  padding: 0.35rem 0.68rem;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: color-mix(in oklch, var(--color-gray-300) 85%, var(--color-primary-200));
+  text-decoration: none;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.settings-nav a:hover {
+  background: color-mix(in oklch, var(--color-primary-400) 24%, transparent);
+  color: color-mix(in oklch, var(--color-gray-100) 88%, var(--color-primary-100));
+}
+
+.settings-sections {
+  display: grid;
+  gap: clamp(1rem, 1.8vw, 1.5rem);
+}
+
+.settings-section {
+  padding: clamp(0.95rem, 1.8vw, 1.25rem);
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 15%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 80%, black);
+  display: grid;
+  gap: 0.8rem;
+  scroll-margin-top: 4.8rem;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.settings-section:hover {
+  border-color: color-mix(in oklch, var(--color-primary-400) 26%, var(--color-gray-300));
+  background: color-mix(in oklch, var(--color-gray-900) 76%, black);
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.9rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.section-kicker {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-300));
+}
+
+.section-title {
+  margin: 0.18rem 0 0;
+  font-size: clamp(1.08rem, 1.35vw, 1.25rem);
+  line-height: 1.25;
+}
+
+.section-copy {
+  margin: 0.35rem 0 0;
+  max-width: 60ch;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+  font-size: 0.88rem;
+}
+
+.settings-card {
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
+}
+
+.sync-workspace-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.sync-workspace-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: color-mix(in oklch, var(--color-primary-500) 76%, var(--color-warning-400));
+}
+
+.sync-connect,
+.sync-workflow {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sync-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sync-mapping-shell {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+}
+
+.sync-mapping-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.sync-mapping-title {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-300) 90%, var(--color-primary-200));
+}
+
+.sync-mapping-copy {
+  margin: 0.18rem 0 0;
+  max-width: 64ch;
+  font-size: 0.8rem;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.sync-mapping-state {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  border-radius: 0.78rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 58%, black);
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+  padding: 0.72rem;
+  font-size: 0.82rem;
+  text-align: center;
+}
+
+.sync-mapping-state--idle {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.sync-mapping-state--error {
+  color: color-mix(in oklch, var(--color-error-300) 88%, var(--color-error-500));
+}
+
+.sync-mapping-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.sync-mapping-summary {
+  display: grid;
+  gap: 0.42rem;
+  padding: 0.58rem 0.64rem;
+  border-radius: 0.74rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 52%, var(--color-primary-500) 9%);
+}
+
+.sync-mapping-summary__title {
+  margin: 0;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.sync-mapping-summary__list {
+  display: grid;
+  gap: 0.28rem;
+}
+
+.sync-mapping-summary__item {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+  font-size: 0.79rem;
+  color: color-mix(in oklch, var(--color-gray-200) 88%, var(--color-primary-100));
+}
+
+.sync-mapping-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.62rem 0.7rem;
+  border-radius: 0.82rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 54%, black);
+}
+
+.sync-mapping-row__meta {
+  min-width: 0;
+}
+
+.sync-mapping-row__name {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: color-mix(in oklch, var(--color-gray-100) 92%, var(--color-primary-100));
+}
+
+.sync-mapping-row__institution {
+  margin: 0.14rem 0 0;
+  font-size: 0.75rem;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+}
+
+.sync-mapping-row__balance {
+  margin-top: 0.28rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.82rem;
+}
+
+.sync-mapping-row__controls,
+.sync-mapping-row__mapped {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.sync-mapping-row__mapped-label {
+  font-size: 0.82rem;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.sync-mapping-select {
+  min-width: 10rem;
+}
+
+.household-layout {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.household-block {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  gap: 0.6rem;
+  border-radius: 0.82rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background: linear-gradient(
+    150deg,
+    color-mix(in oklch, var(--color-gray-900) 72%, black),
+    color-mix(in oklch, var(--color-gray-900) 56%, black)
+  );
+  padding: 0.72rem;
+}
+
+.household-block::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: color-mix(in oklch, var(--color-primary-500) 76%, var(--color-gray-400));
+}
+
+.household-block--split {
+  gap: 0.7rem;
+}
+
+.household-block--identity::before {
+  background: color-mix(in oklch, var(--color-warning-400) 86%, var(--color-primary-400));
+}
+
+.household-block--accounts::before {
+  background: color-mix(in oklch, var(--color-primary-400) 84%, var(--color-gray-300));
+}
+
+.household-block--people::before {
+  background: color-mix(in oklch, var(--color-success-400) 80%, var(--color-primary-300));
+}
+
+.household-block--split::before {
+  background: color-mix(in oklch, var(--color-warning-500) 80%, var(--color-primary-400));
+}
+
+.household-block__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.household-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.household-heading {
+  margin: 0;
+  font-size: 0.74rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-200) 86%, var(--color-primary-200));
+}
+
+.household-role {
+  margin: 0;
+  font-size: 0.74rem;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.household-muted {
+  margin: 0;
+  font-size: 0.72rem;
+  color: color-mix(in oklch, var(--color-gray-500) 90%, var(--color-primary-200));
+}
+
+.household-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 220ms ease;
+}
+
+.household-panel.is-open {
+  grid-template-rows: 1fr;
+}
+
+.household-panel__inner {
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.household-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.household-name-field {
+  margin: 0;
+}
+
+.household-save-btn {
+  min-width: 5rem;
+  align-self: end;
+}
+
+.household-subgrid {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.household-subpanel {
+  display: grid;
+  gap: 0.45rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 58%, black);
+  padding: 0.55rem;
+}
+
+.household-subheading {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-300));
+}
+
+.household-list {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.household-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0.55rem;
+  border-radius: 0.62rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 46%, black);
+}
+
+.household-list-name {
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.household-list-meta {
+  margin: 0.08rem 0 0;
+  font-size: 0.72rem;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.household-empty-state {
+  padding: 0.62rem;
+  border-radius: 0.62rem;
+  border: 1px dashed color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  color: color-mix(in oklch, var(--color-gray-500) 90%, var(--color-primary-200));
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.household-account-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.household-account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.55rem;
+  border-radius: 0.64rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 48%, black);
+}
+
+.household-account-name {
+  margin: 0;
+  font-size: 0.83rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.household-account-meta {
+  margin: 0.08rem 0 0;
+  font-size: 0.72rem;
+  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-200));
+  text-transform: capitalize;
+}
+
+.categories-ledger {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.categories-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.categories-toolbar__search {
+  min-width: 14rem;
+  flex: 1 1 17rem;
+}
+
+.categories-table-shell {
+  overflow: auto;
+  border-radius: 0.9rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background:
+    linear-gradient(0deg, color-mix(in oklch, var(--color-gray-950) 94%, black), color-mix(in oklch, var(--color-gray-900) 88%, black));
+}
+
+.categories-table {
+  width: 100%;
+  min-width: 58rem;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.categories-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.6rem 0.65rem;
+  text-align: left;
+  font-size: 0.66rem;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 94%, var(--color-primary-200));
+  background: color-mix(in oklch, var(--color-gray-900) 94%, black);
+  border-bottom: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+}
+
+.categories-table__actions-head {
+  text-align: right;
+}
+
+.categories-row td {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid color-mix(in oklch, var(--color-gray-300) 10%, transparent);
+}
+
+.categories-row:nth-child(even):not(.categories-row--section) {
+  background: color-mix(in oklch, var(--color-gray-900) 68%, transparent);
+}
+
+.categories-row--parent td {
+  background: color-mix(in oklch, var(--color-gray-900) 50%, var(--color-primary-500) 8%);
+}
+
+.categories-row--leaf td,
+.categories-row--child td {
+  background: color-mix(in oklch, var(--color-gray-900) 40%, transparent);
+}
+
+.categories-section-row {
+  padding: 0.4rem 0.65rem !important;
+  font-size: 0.63rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: color-mix(in oklch, var(--color-gray-500) 90%, var(--color-primary-300));
+  background: color-mix(in oklch, var(--color-gray-950) 90%, black);
+}
+
+.categories-name-wrap {
+  min-width: 0;
+}
+
+.categories-name {
+  margin: 0;
+  line-height: 1.2;
+  font-weight: 550;
+  color: color-mix(in oklch, var(--color-gray-50) 94%, var(--color-primary-100));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.categories-name--group {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.7rem;
+  color: color-mix(in oklch, var(--color-gray-200) 86%, var(--color-primary-200));
+}
+
+.categories-name--child {
+  padding-left: 0.95rem;
+  position: relative;
+}
+
+.categories-name--child::before {
+  content: '';
+  position: absolute;
+  left: 0.2rem;
+  top: 0.5rem;
+  width: 0.45rem;
+  height: 1px;
+  background: color-mix(in oklch, var(--color-gray-400) 75%, transparent);
+}
+
+.categories-meta {
+  margin: 0.1rem 0 0;
+  font-size: 0.68rem;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+}
+
+.categories-cell-muted {
+  font-size: 0.72rem;
+  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-200));
+}
+
+.categories-cell-value {
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklch, var(--color-gray-200) 92%, var(--color-primary-100));
+}
+
+.categories-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.65rem;
+  padding: 0.16rem 0.38rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.categories-pill.is-on {
+  color: color-mix(in oklch, var(--color-gray-100) 94%, var(--color-primary-100));
+  border-color: color-mix(in oklch, var(--color-primary-400) 36%, var(--color-gray-300));
+  background: color-mix(in oklch, var(--color-primary-500) 20%, transparent);
+}
+
+.categories-pill.is-off {
+  color: color-mix(in oklch, var(--color-gray-500) 92%, var(--color-primary-300));
+}
+
+.categories-actions-cell {
+  text-align: right;
+}
+
+.categories-actions {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.categories-empty-state {
+  padding: 1rem 0.65rem;
+  text-align: center;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
+}
+
+.settings-table-shell {
+  overflow-x: auto;
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
+}
+
+.settings-table-shell :deep(table) {
+  min-width: 46rem;
+}
+
+.settings-page :deep(.text-gray-500) {
+  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-200));
+}
+
+.settings-page :deep(h3.font-medium) {
+  font-size: 0.82rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-300));
+}
+
+.settings-page :deep(thead th) {
+  padding-block: 0.85rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+}
+
+.settings-page :deep(tbody td) {
+  padding-block: 0.78rem;
+  vertical-align: middle;
+}
+
 .settings-page :deep(button:not(:disabled)) {
   cursor: pointer;
 }
 
 .settings-page :deep(button:disabled) {
   cursor: not-allowed;
+}
+
+.settings-page :deep(.rounded-lg.border.border-gray-200),
+.settings-page :deep(.rounded-lg.border.border-gray-200.dark\:border-gray-700) {
+  border-color: color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+}
+
+.split-defaults {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.split-defaults__header {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.split-panel {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.75rem;
+  border-radius: 0.85rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 68%, black);
+}
+
+.split-overrides {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.split-overrides__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.split-overrides__search {
+  min-width: 14rem;
+  flex: 1 1 16rem;
+}
+
+.split-overrides__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.split-overrides__header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.split-overrides__header h4 {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-300));
+}
+
+.split-overrides__header span {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: color-mix(in oklch, var(--color-gray-300) 86%, var(--color-primary-200));
+}
+
+.split-overrides__list {
+  max-height: 18rem;
+  overflow-y: auto;
+  display: grid;
+  gap: 0.4rem;
+  padding-right: 0.25rem;
+}
+
+.split-overrides__panel {
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 56%, black);
+  padding: 0.55rem;
+}
+
+.split-overrides__empty {
+  padding: 0.72rem;
+  text-align: center;
+  border-radius: 0.64rem;
+  border: 1px dashed color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  color: color-mix(in oklch, var(--color-gray-500) 90%, var(--color-primary-200));
+  font-size: 0.76rem;
+}
+
+.split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.52rem 0.58rem;
+  border-radius: 0.7rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 12%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 56%, black);
+}
+
+.split-row--global {
+  border-color: color-mix(in oklch, var(--color-primary-400) 30%, var(--color-gray-300));
+  background: color-mix(in oklch, var(--color-gray-900) 50%, var(--color-primary-500) 8%);
+}
+
+.split-row__label {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.split-name {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.split-note {
+  margin: 0;
+  font-size: 0.74rem;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+}
+
+.split-row__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.split-select {
+  width: 10rem;
+}
+
+.split-percent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+}
+
+.split-percent__input {
+  width: 4.6rem;
+}
+
+@media (min-width: 900px) {
+  .settings-hero {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: end;
+  }
+}
+
+@media (min-width: 980px) {
+  .household-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .household-block--people,
+  .household-block--split,
+  .household-block--leave {
+    grid-column: 1 / -1;
+  }
+
+  .household-subgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-page {
+    padding-inline: 0.75rem;
+  }
+
+  .settings-section {
+    padding: 0.85rem;
+  }
+
+  .settings-nav {
+    top: 0.4rem;
+  }
+
+  .section-copy {
+    font-size: 0.84rem;
+  }
+
+  .sync-mapping-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .sync-mapping-row__controls,
+  .sync-mapping-row__mapped {
+    justify-content: flex-start;
+  }
+
+  .sync-mapping-select {
+    min-width: 100%;
+  }
+
+  .split-row {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+
+  .split-row__controls {
+    justify-content: flex-start;
+  }
+
+  .split-select {
+    width: 100%;
+    max-width: 15rem;
+  }
+
+  .household-name-row,
+  .household-list-row,
+  .household-account-row {
+    grid-template-columns: 1fr;
+  }
+
+  .household-header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .household-save-btn {
+    width: 100%;
+  }
+
+  .split-overrides__controls {
+    align-items: flex-start;
+  }
+
+  .split-overrides__search {
+    min-width: 100%;
+  }
+
+  .categories-toolbar {
+    align-items: flex-start;
+  }
+
+  .categories-toolbar__search {
+    min-width: 100%;
+  }
+
+  .categories-table {
+    min-width: 50rem;
+  }
 }
 </style>
