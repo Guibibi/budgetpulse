@@ -1,30 +1,26 @@
-import { eq, or, isNull } from 'drizzle-orm'
-import { categories, users } from '../../database/schema'
+import { listAccessibleCategories } from '../../utils/categories'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
   const session = await requireUserSession(event)
   const db = useDB()
 
-  // Fetch the user's householdId
-  const user = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .get()
+  const rows = await listAccessibleCategories(db, session.user.id)
+  const sorted = rows.sort((a, b) => a.name.localeCompare(b.name))
 
-  const conditions = [eq(categories.userId, session.user.id)]
-  if (user?.householdId) {
-    conditions.push(eq(categories.householdId, user.householdId))
-  }
+  const parentIds = new Set(
+    sorted
+      .map(row => row.parentId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  )
 
-  const rows = await db
-    .select()
-    .from(categories)
-    .where(or(...conditions))
-
-  return rows.map(category => ({
-    ...category,
-    isHousehold: category.householdId != null,
-  }))
+  return sorted.map((category) => {
+    const hasChildren = parentIds.has(category.id)
+    return {
+      ...category,
+      isHousehold: category.householdId != null,
+      hasChildren,
+      isAssignable: !hasChildren,
+    }
+  })
 })

@@ -1,7 +1,7 @@
-import { and, eq, or } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type { Subscription } from '../database/schema'
-import { categories, subscriptions, users } from '../database/schema'
-import { useDB } from './db'
+import { subscriptions } from '../database/schema'
+import type { useDB } from './db'
 
 export type SubscriptionFrequency = 'monthly' | 'yearly' | 'weekly'
 export type SubscriptionStatus = 'active' | 'cancelled' | 'flagged' | 'stale'
@@ -36,11 +36,6 @@ export interface ZombieAlert {
   subscriptionName: string
   transactionDescription: string
   date: string
-}
-
-interface AccessibleCategory {
-  id: string
-  name: string
 }
 
 type SubscriptionJoinedRow = Subscription & {
@@ -160,40 +155,6 @@ export function serializeSubscription(sub: SubscriptionJoinedRow): SubscriptionR
     notes: sub.notes,
     createdAt: sub.createdAt,
   }
-}
-
-export async function resolveAccessibleCategory(
-  db: ReturnType<typeof useDB>,
-  userId: string,
-  categoryId: string,
-): Promise<AccessibleCategory | null> {
-  const dbUser = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, userId))
-    .get()
-
-  const category = dbUser?.householdId
-    ? await db
-        .select({ id: categories.id, name: categories.name })
-        .from(categories)
-        .where(
-          and(
-            eq(categories.id, categoryId),
-            or(
-              eq(categories.userId, userId),
-              eq(categories.householdId, dbUser.householdId),
-            ),
-          ),
-        )
-        .get()
-    : await db
-        .select({ id: categories.id, name: categories.name })
-        .from(categories)
-        .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-        .get()
-
-  return category ?? null
 }
 
 export async function reconcileStaleSubscriptionStatuses(

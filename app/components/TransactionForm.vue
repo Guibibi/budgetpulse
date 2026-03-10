@@ -20,7 +20,7 @@
     <UFormField label="Account" required>
       <USelect
         v-model="form.accountId"
-        :options="accountOptions"
+        :items="accountOptions"
         placeholder="Select account"
       />
     </UFormField>
@@ -28,7 +28,7 @@
     <UFormField label="Category">
       <USelect
         v-model="form.categoryId"
-        :options="categoryOptions"
+        :items="categoryOptions"
         placeholder="Uncategorized"
       />
     </UFormField>
@@ -43,6 +43,8 @@
 </template>
 
 <script setup lang="ts">
+import { buildGroupedLeafCategoryItems } from '../utils/categories'
+
 interface Account {
   id: string
   name: string
@@ -51,6 +53,8 @@ interface Account {
 interface Category {
   id: string
   name: string
+  parentId?: string | null
+  isAssignable?: boolean
 }
 
 interface TransactionFormData {
@@ -95,10 +99,11 @@ const accountOptions = computed(() =>
   props.accounts.map((a) => ({ label: a.name, value: a.id })),
 )
 
-const categoryOptions = computed(() => [
-  { label: 'Uncategorized', value: '' },
-  ...props.categories.map((c) => ({ label: c.name, value: c.id })),
-])
+const categoryOptions = computed(() =>
+  buildGroupedLeafCategoryItems(props.categories, {
+    emptyOption: { label: 'Uncategorized', value: '' },
+  }),
+)
 
 function handleSubmit() {
   validationError.value = ''

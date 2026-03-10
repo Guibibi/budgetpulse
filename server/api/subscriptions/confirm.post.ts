@@ -6,11 +6,11 @@ import {
   addBillingInterval,
   calculateAnnualCost,
   namesLikelyMatch,
-  resolveAccessibleCategory,
   serializeSubscription,
   subscriptionDollarsToCents,
   type SubscriptionFrequency,
 } from '../../utils/subscriptions'
+import { requireAssignableCategory } from '../../utils/categories'
 
 const VALID_FREQUENCIES: SubscriptionFrequency[] = ['monthly', 'yearly', 'weekly']
 
@@ -68,11 +68,7 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'categoryId must be a valid id' })
     }
 
-    const category = await resolveAccessibleCategory(db, sessionUser.id, categoryId)
-
-    if (!category) {
-      throw createError({ statusCode: 404, statusMessage: 'Category not found' })
-    }
+    const category = await requireAssignableCategory(db, sessionUser.id, categoryId)
 
     normalizedCategoryId = category.id
     categoryName = category.name

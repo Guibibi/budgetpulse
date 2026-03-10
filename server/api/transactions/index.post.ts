@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid'
 import { eq } from 'drizzle-orm'
 import { accounts, transactions } from '../../database/schema'
+import { requireAssignableCategory } from '../../utils/categories'
 import { useDB } from '../../utils/db'
 import { canAccessAccount } from '../../utils/household'
 
@@ -40,6 +41,16 @@ export default defineEventHandler(async (event) => {
 
   const amountCents = Math.round(amount * 100)
   const newBalance = account.balance + amountCents
+  let normalizedCategoryId: string | null = null
+
+  if (categoryId !== undefined && categoryId !== null && categoryId !== '') {
+    if (typeof categoryId !== 'string') {
+      throw createError({ statusCode: 400, statusMessage: 'categoryId must be a valid id or null' })
+    }
+
+    const category = await requireAssignableCategory(db, sessionUser.id, categoryId)
+    normalizedCategoryId = category.id
+  }
 
   const now = new Date().toISOString()
 
@@ -51,7 +62,7 @@ export default defineEventHandler(async (event) => {
     .values({
       id: nanoid(),
       accountId,
-      categoryId: categoryId ?? null,
+      categoryId: normalizedCategoryId,
       amount: amountCents,
       description: description.trim(),
       date: date.trim(),

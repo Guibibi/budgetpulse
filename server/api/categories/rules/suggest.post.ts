@@ -3,9 +3,9 @@ import { useDB } from '../../../utils/db'
 import {
   transactions,
   accounts,
-  categories,
   categorizationRules,
 } from '../../../database/schema'
+import { requireAssignableCategory } from '../../../utils/categories'
 
 /**
  * Extract a suggested pattern from a transaction description.
@@ -55,16 +55,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, message: 'Transaction not found or access denied' })
   }
 
-  // Load category info
-  const [category] = await db
-    .select({ name: categories.name })
-    .from(categories)
-    .where(eq(categories.id, categoryId))
-    .limit(1)
-
-  if (!category) {
-    throw createError({ statusCode: 404, message: 'Category not found' })
-  }
+  const category = await requireAssignableCategory(db, userId, categoryId)
 
   const pattern = suggestPattern(txn.description)
 

@@ -10,13 +10,13 @@ import { useDB } from '../../utils/db'
 import {
   calculateAnnualCost,
   normalizeIsoDate,
-  resolveAccessibleCategory,
   serializeSubscription,
   subscriptionDollarsToCents,
   type SubscriptionFrequency,
   type SubscriptionStatus,
 } from '../../utils/subscriptions'
 import { canAccessAccount } from '../../utils/household'
+import { requireAssignableCategory } from '../../utils/categories'
 
 const VALID_FREQUENCIES: SubscriptionFrequency[] = ['monthly', 'yearly', 'weekly']
 const VALID_STATUSES: SubscriptionStatus[] = ['active', 'cancelled', 'flagged', 'stale']
@@ -132,11 +132,7 @@ export default defineEventHandler(async (event) => {
     if (categoryId === null || categoryId === '') {
       updates.categoryId = null
     } else if (typeof categoryId === 'string') {
-      const category = await resolveAccessibleCategory(db, sessionUser.id, categoryId)
-
-      if (!category) {
-        throw createError({ statusCode: 404, statusMessage: 'Category not found' })
-      }
+      const category = await requireAssignableCategory(db, sessionUser.id, categoryId)
 
       updates.categoryId = category.id
     } else {

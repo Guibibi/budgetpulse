@@ -43,6 +43,13 @@
       "when": 1773095968327,
       "tag": "0005_magenta_psylocke",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1773156600000,
+      "tag": "0006_grouped_categories",
+      "breakpoints": true
     }
   ]
 }

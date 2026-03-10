@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { eq, and, inArray, isNull, or } from 'drizzle-orm'
+import { eq, and, inArray, isNull } from 'drizzle-orm'
 import { useDB } from '../../utils/db'
-import { categorizationRules, categories, transactions, accounts } from '../../database/schema'
+import { categorizationRules, transactions, accounts } from '../../database/schema'
+import { requireAssignableCategory } from '../../utils/categories'
 
 export default defineEventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -19,21 +20,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, message: 'categoryId is required' })
   }
 
-  // Validate that the category exists and belongs to the user (or is a system category with null userId)
-  const [category] = await db
-    .select()
-    .from(categories)
-    .where(
-      and(
-        eq(categories.id, categoryId),
-        or(eq(categories.userId, userId), isNull(categories.userId)),
-      ),
-    )
-    .limit(1)
-
-  if (!category) {
-    throw createError({ statusCode: 404, message: 'Category not found or access denied' })
-  }
+  await requireAssignableCategory(db, userId, categoryId)
 
   const newRule = {
     id: randomUUID(),

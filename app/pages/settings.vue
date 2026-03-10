@@ -163,7 +163,7 @@
                 </div>
                 <USelect
                   :model-value="account.visibility"
-                  :options="visibilityOptions"
+                  :items="visibilityOptions"
                   :disabled="!account.isOwn"
                   class="w-40"
                   @update:model-value="onAccountVisibilityChange(account.id, $event)"
@@ -177,7 +177,7 @@
             <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
                 <UFormField label="Global Default" class="sm:col-span-2">
-                  <USelect v-model="splitGlobal.splitType" :options="splitTypeOptions" />
+                  <USelect v-model="splitGlobal.splitType" :items="splitTypeOptions" />
                 </UFormField>
                 <UFormField v-if="splitGlobal.splitType === 'custom'" label="Owner %">
                   <UInput v-model.number="splitGlobal.customPercentage" type="number" min="0" max="100" step="1" />
@@ -191,7 +191,7 @@
                   class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
                 >
                   <UFormField :label="override.categoryName" class="sm:col-span-2">
-                    <USelect v-model="override.splitType" :options="splitTypeOptions" />
+                    <USelect v-model="override.splitType" :items="splitTypeOptions" />
                   </UFormField>
                   <UFormField v-if="override.splitType === 'custom'" label="Owner %">
                     <UInput v-model.number="override.customPercentage" type="number" min="0" max="100" step="1" />
@@ -237,7 +237,7 @@
           <UFormField label="Type" required>
             <USelect
               v-model="form.type"
-              :options="typeOptions"
+              :items="typeOptions"
               placeholder="Select type"
             />
           </UFormField>
@@ -259,7 +259,7 @@
           <UFormField label="Visibility">
             <USelect
               v-model="form.visibility"
-              :options="visibilityOptions"
+              :items="visibilityOptions"
             />
           </UFormField>
 
@@ -458,6 +458,85 @@
       </div>
     </section>
 
+    <!-- Categories Section -->
+    <section>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-semibold">Categories</h2>
+        <UButton icon="i-heroicons-plus" size="sm" @click="openCategoryEditor()">
+          Add Category
+        </UButton>
+      </div>
+      <p class="text-sm text-gray-500 mb-4">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
+
+      <UCard>
+        <div v-if="categories.length === 0" class="text-sm text-gray-500 text-center py-4">
+          No categories yet.
+        </div>
+
+        <div v-else class="space-y-4">
+          <div
+            v-for="group in categoryGroups"
+            :key="group.parent.id"
+            class="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="font-medium text-sm truncate">{{ group.parent.name }}</p>
+                <p class="text-xs text-gray-500">{{ group.children.length }} sub-categories</p>
+              </div>
+              <div class="flex gap-2">
+                <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(group.parent)">
+                  Edit
+                </UButton>
+                <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(group.parent)">
+                  Delete
+                </UButton>
+              </div>
+            </div>
+
+            <div class="space-y-2 pl-3 border-l border-gray-200 dark:border-gray-700">
+              <div
+                v-for="child in group.children"
+                :key="child.id"
+                class="flex items-center justify-between gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2"
+              >
+                <p class="text-sm truncate">{{ child.name }}</p>
+                <div class="flex gap-2">
+                  <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(child)">
+                    Edit
+                  </UButton>
+                  <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(child)">
+                    Delete
+                  </UButton>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="ungroupedCategories.length > 0" class="rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+            <p class="text-xs uppercase tracking-wide text-gray-500 mb-2">Ungrouped</p>
+            <div class="space-y-2">
+              <div
+                v-for="category in ungroupedCategories"
+                :key="category.id"
+                class="flex items-center justify-between gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2"
+              >
+                <p class="text-sm truncate">{{ category.name }}</p>
+                <div class="flex gap-2">
+                  <UButton size="xs" variant="outline" icon="i-heroicons-pencil" @click="openCategoryEditor(category)">
+                    Edit
+                  </UButton>
+                  <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="openCategoryDelete(category)">
+                    Delete
+                  </UButton>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </UCard>
+    </section>
+
     <!-- Categorization Rules Section -->
     <section>
       <div class="flex items-center justify-between mb-4">
@@ -484,7 +563,7 @@
             <UFormField label="Category" class="flex-1 min-w-40">
               <USelect
                 v-model="newRule.categoryId"
-                :options="categorySelectOptions"
+                :items="categorySelectOptions"
                 placeholder="Select category"
               />
             </UFormField>
@@ -494,6 +573,64 @@
         </div>
       </UCard>
     </section>
+
+    <UModal v-model:open="showCategoryModal" :title="editingCategoryId ? 'Edit Category' : 'Add Category'">
+      <template #body>
+        <form class="space-y-3" @submit.prevent="saveCategory">
+          <UFormField label="Name" required>
+            <UInput v-model="categoryForm.name" placeholder="e.g. Restaurants" />
+          </UFormField>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UFormField label="Parent Group">
+              <USelect
+                v-model="categoryForm.parentId"
+                :items="topLevelCategoryOptions"
+                :disabled="editingCategoryHasChildren"
+              />
+            </UFormField>
+            <UFormField label="Budget ($/month)">
+              <UInput v-model.number="categoryForm.budgetAmount" type="number" min="0" step="0.01" />
+            </UFormField>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <UCheckbox v-model="categoryForm.isEssential" label="Essential category" />
+            <UCheckbox
+              v-model="categoryForm.isHousehold"
+              label="Shared with household"
+              :disabled="!canCreateSharedCategory"
+            />
+          </div>
+
+          <p v-if="editingCategoryHasChildren" class="text-xs text-gray-500">
+            This category has sub-categories and cannot become a sub-category itself.
+          </p>
+          <p v-if="!canCreateSharedCategory" class="text-xs text-gray-500">
+            Shared categories can only be created by a household owner.
+          </p>
+          <p v-if="categoryFormError" class="text-sm text-red-500">{{ categoryFormError }}</p>
+
+          <div class="flex justify-end gap-2 pt-2">
+            <UButton type="button" variant="outline" @click="showCategoryModal = false">Cancel</UButton>
+            <UButton type="submit" :loading="savingCategory">Save Category</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+
+    <UModal v-model:open="showCategoryDeleteModal" title="Delete Category">
+      <template #body>
+        <p class="text-gray-700 dark:text-gray-300">
+          Delete <strong>{{ deletingCategoryTarget?.name }}</strong>? This will unassign it from related records.
+        </p>
+        <p v-if="categoryDeleteError" class="mt-2 text-sm text-red-500">{{ categoryDeleteError }}</p>
+        <div class="flex justify-end gap-2 mt-4">
+          <UButton variant="outline" @click="showCategoryDeleteModal = false">Cancel</UButton>
+          <UButton color="error" :loading="deletingCategory" @click="deleteCategory">Delete</UButton>
+        </div>
+      </template>
+    </UModal>
 
     <!-- Disconnect Confirmation Modal -->
     <UModal v-model:open="showDisconnectModal" title="Disconnect SimpleFIN">
@@ -534,6 +671,13 @@
 </template>
 
 <script setup lang="ts">
+import {
+  buildGroupedLeafCategoryItems,
+  buildTopLevelCategoryItems,
+  getCategoryHierarchy,
+  type CategoryOptionItem,
+} from '../utils/categories'
+
 definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
@@ -767,7 +911,7 @@ function syncHouseholdDrafts() {
     customPercentage: Math.round((globalDefault?.customPercentage ?? 0.5) * 100),
   }
 
-  splitCategoryOverrides.value = categories.value.map((category) => {
+  splitCategoryOverrides.value = assignableCategories.value.map((category) => {
     const override = splitDefaults.value.find(defaultValue => defaultValue.categoryId === category.id)
     return {
       categoryId: category.id,
@@ -1283,9 +1427,15 @@ interface CategorizationRule {
   createdAt: string
 }
 
-interface Category {
-  id: string
-  name: string
+interface Category extends CategoryOptionItem {
+  parentId: string | null
+  icon: string | null
+  color: string | null
+  budgetAmount: number
+  isEssential: boolean
+  isHousehold: boolean
+  isAssignable?: boolean
+  hasChildren?: boolean
 }
 
 const categorizationRules = ref<CategorizationRule[]>([])
@@ -1293,6 +1443,21 @@ const categories = ref<Category[]>([])
 const addingRule = ref(false)
 const ruleError = ref('')
 const newRule = ref({ pattern: '', categoryId: '' })
+const showCategoryModal = ref(false)
+const showCategoryDeleteModal = ref(false)
+const savingCategory = ref(false)
+const deletingCategory = ref(false)
+const categoryFormError = ref('')
+const categoryDeleteError = ref('')
+const editingCategoryId = ref<string | null>(null)
+const deletingCategoryTarget = ref<Category | null>(null)
+const categoryForm = ref({
+  name: '',
+  parentId: '',
+  budgetAmount: 0,
+  isEssential: false,
+  isHousehold: false,
+})
 
 const rulesColumns = [
   { accessorKey: 'pattern', header: 'Pattern' },
@@ -1300,9 +1465,56 @@ const rulesColumns = [
   { id: 'actions', header: '' },
 ]
 
-const categorySelectOptions = computed(() =>
-  categories.value.map((c) => ({ label: c.name, value: c.id })),
+const categoryParentIdSet = computed(() =>
+  new Set(
+    categories.value
+      .map(category => category.parentId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  ),
 )
+
+const assignableCategories = computed(() =>
+  categories.value
+    .filter(category => {
+      if (typeof category.isAssignable === 'boolean') {
+        return category.isAssignable
+      }
+      return !categoryParentIdSet.value.has(category.id)
+    }),
+)
+
+const categoryHierarchy = computed(() => getCategoryHierarchy(categories.value))
+const categoryGroups = computed(() => categoryHierarchy.value.groups)
+const ungroupedCategories = computed(() => categoryHierarchy.value.ungroupedLeaf)
+
+const categorySelectOptions = computed(() =>
+  buildGroupedLeafCategoryItems(categories.value),
+)
+
+const topLevelCategoryOptions = computed(() =>
+  buildTopLevelCategoryItems(
+    categories.value.filter(category => category.id !== editingCategoryId.value),
+    {
+      emptyOption: { label: 'No parent group', value: '' },
+    },
+  ),
+)
+
+const canCreateSharedCategory = computed(() => Boolean(household.value?.id) && isOwner.value)
+
+const editingCategory = computed(() =>
+  editingCategoryId.value
+    ? categories.value.find(category => category.id === editingCategoryId.value) ?? null
+    : null,
+)
+
+const editingCategoryHasChildren = computed(() => {
+  if (!editingCategory.value) return false
+  if (typeof editingCategory.value.hasChildren === 'boolean') {
+    return editingCategory.value.hasChildren
+  }
+  return categoryParentIdSet.value.has(editingCategory.value.id)
+})
 
 async function loadCategorizationRules() {
   try {
@@ -1317,6 +1529,100 @@ async function loadCategories() {
     categories.value = await $fetch<Category[]>('/api/categories')
   } catch {
     categories.value = []
+  }
+}
+
+function openCategoryEditor(category?: Category) {
+  editingCategoryId.value = category?.id ?? null
+  categoryFormError.value = ''
+
+  categoryForm.value = {
+    name: category?.name ?? '',
+    parentId: category?.parentId ?? '',
+    budgetAmount: category ? category.budgetAmount / 100 : 0,
+    isEssential: category?.isEssential ?? false,
+    isHousehold: category?.isHousehold ?? false,
+  }
+
+  showCategoryModal.value = true
+}
+
+function openCategoryDelete(category: Category) {
+  deletingCategoryTarget.value = category
+  categoryDeleteError.value = ''
+  showCategoryDeleteModal.value = true
+}
+
+async function saveCategory() {
+  if (!categoryForm.value.name.trim()) {
+    categoryFormError.value = 'Category name is required.'
+    return
+  }
+
+  const makingShared =
+    categoryForm.value.isHousehold
+    && (!editingCategory.value || !editingCategory.value.isHousehold)
+
+  if (!canCreateSharedCategory.value && makingShared) {
+    categoryFormError.value = 'Only household owners can create shared categories.'
+    return
+  }
+
+  savingCategory.value = true
+  categoryFormError.value = ''
+
+  const payload: Record<string, unknown> = {
+    name: categoryForm.value.name.trim(),
+    parentId: categoryForm.value.parentId || null,
+    budgetAmount: Math.round((categoryForm.value.budgetAmount || 0) * 100),
+    isEssential: categoryForm.value.isEssential,
+  }
+
+  if (!editingCategory.value || editingCategory.value.isHousehold !== categoryForm.value.isHousehold) {
+    payload.isHousehold = categoryForm.value.isHousehold
+  }
+
+  try {
+    if (editingCategoryId.value) {
+      await $fetch(`/api/categories/${editingCategoryId.value}`, {
+        method: 'PUT',
+        body: payload,
+      })
+    } else {
+      await $fetch('/api/categories', {
+        method: 'POST',
+        body: payload,
+      })
+    }
+
+    showCategoryModal.value = false
+    await Promise.all([loadCategories(), loadCategorizationRules()])
+    syncHouseholdDrafts()
+    toast.add({ title: editingCategoryId.value ? 'Category updated' : 'Category created', color: 'success' })
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    categoryFormError.value = e?.data?.statusMessage ?? 'Failed to save category.'
+  } finally {
+    savingCategory.value = false
+  }
+}
+
+async function deleteCategory() {
+  if (!deletingCategoryTarget.value) return
+
+  deletingCategory.value = true
+  categoryDeleteError.value = ''
+  try {
+    await $fetch(`/api/categories/${deletingCategoryTarget.value.id}`, { method: 'DELETE' })
+    showCategoryDeleteModal.value = false
+    await Promise.all([loadCategories(), loadCategorizationRules()])
+    syncHouseholdDrafts()
+    toast.add({ title: 'Category deleted', color: 'success' })
+  } catch (err: unknown) {
+    const e = err as { data?: { statusMessage?: string } }
+    categoryDeleteError.value = e?.data?.statusMessage ?? 'Failed to delete category.'
+  } finally {
+    deletingCategory.value = false
   }
 }
 

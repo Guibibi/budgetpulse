@@ -1077,518 +1077,353 @@ Wire everything into nav and dashboard.
 ## Remaining MVP Roadmap
 
 ### Phase 8
-- LLM-powered transaction categorization (see below)
+- Impulse check widget and recurring detection polish (see below)
 
 ### Phase 9
-- Impulse check widget and recurring detection polish
-
-### Phase 10
 - Monthly debrief, polish pass, and Docker finalization
 
----
-
-# Phase 8 — LLM-Powered Transaction Categorization
-
-**Goal:** Use a local or self-hosted LLM (Ollama by default, any OpenAI-compatible API as fallback) to propose categories for uncategorized transactions. The user reviews suggestions and accepts or rejects them in bulk.
-
-The server makes the HTTP call to the LLM — no client-side API keys, no CORS issues, and Ollama on the local network is reachable from the server.
+### Phase 10 (final)
+- LLM-powered transaction categorization — see `docs/phase-llm-categorization.md`
 
 ---
 
-## 8.1 LLM Provider Abstraction
+# Phase 8 — Impulse Check & Recurring Detection Polish
 
-A single configurable provider supports both Ollama and any OpenAI-compatible API by sharing the same chat completions interface. Configuration lives in `runtimeConfig` (env vars), not the database.
+**Goal:** Give the user a quick "should I buy this?" reality check grounded in their actual financial picture, and clean up the recurring transaction detection experience so patterns feel reliable and manageable.
 
-### Environment variables
+The impulse check is not a lecture. It's a calm, warm response — like a financially savvy friend who knows your situation and gives you the honest picture without judgment.
 
-```env
-# LLM provider endpoint — defaults to local Ollama
-NUXT_LLM_BASE_URL=http://localhost:11434   # Ollama | https://api.openai.com | any compatible
-NUXT_LLM_MODEL=llama3.2                   # any model name available on the endpoint
-NUXT_LLM_API_KEY=                          # optional, leave empty for Ollama
-NUXT_LLM_ENABLED=true                     # feature flag — disable to hide UI entirely
+---
+
+## 8.1 Impulse Check — Server API
+
+### `POST /api/impulse/check` — Check a potential purchase
+
+**File:** `server/api/impulse/check.post.ts`
+
+Receives a hypothetical purchase and returns a personalised financial reality check using live data from the user's accounts, budgets, savings goals, and Pulse.
+
+**Request body:**
+```typescript
+{
+  amount: number          // dollars
+  description?: string    // e.g. "new headphones" — optional, for context
+  categoryId?: string     // optional, to check against a specific budget
+}
 ```
 
-### `nuxt.config.ts` additions
+**Implementation:**
+1. Auth via `requireUserSession(event)`
+2. Fetch the user's current Pulse (reuse pulse calculation logic)
+3. Fetch active budget category spend for `categoryId` (if provided) — remaining budget
+4. Fetch this month's total discretionary spending (non-fixed, non-bill categories)
+5. Fetch the closest savings goal by ETA — what impact does this purchase have on it?
+6. Calculate:
+   - `pulseAfter` — Pulse minus the purchase amount
+   - `budgetRemaining` — remaining in the chosen category after purchase (null if no category)
+   - `daysUntilNextPaycheck` — estimated from recurring income detection (best effort)
+   - `savingsGoalImpact` — how many days the closest goal is pushed back (rough estimate)
+7. Build a verdict and a plain-language message (see 8.2)
+8. Return the structured response
 
+**Response:**
 ```typescript
-runtimeConfig: {
-  llmBaseUrl: process.env.NUXT_LLM_BASE_URL ?? 'http://localhost:11434',
-  llmModel: process.env.NUXT_LLM_MODEL ?? 'llama3.2',
-  llmApiKey: process.env.NUXT_LLM_API_KEY ?? '',
-  public: {
-    llmEnabled: process.env.NUXT_LLM_ENABLED !== 'false',
+{
+  verdict: 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
+  amount: number
+  pulseNow: number
+  pulseAfter: number
+  message: string                   // warm, plain-language summary (1–2 sentences)
+  details: {
+    budgetCategoryName: string | null
+    budgetRemaining: number | null   // dollars remaining in category after purchase
+    budgetUsedPercent: number | null
+    savingsGoalName: string | null
+    savingsGoalDaysDelayed: number | null
+    monthlyDiscretionarySpent: number
   }
 }
 ```
 
-### `server/utils/llm.ts`
+**Verdict thresholds:**
+| Verdict | Condition |
+|---|---|
+| `go_for_it` | `pulseAfter > pulseNow * 0.6` and budget not exceeded |
+| `think_twice` | `pulseAfter > pulseNow * 0.3` or budget slightly exceeded |
+| `tight` | `pulseAfter > 0` but `< pulseNow * 0.3` |
+| `not_now` | `pulseAfter <= 0` or Pulse is already negative |
 
-Thin wrapper that normalises Ollama and OpenAI-compatible endpoints into one `chatCompletion()` call.
-
-```typescript
-interface LLMMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
-}
-
-interface LLMResponse {
-  content: string           // raw text response from the model
-  model: string
-  finishReason: string
-}
-
-// Detects whether baseUrl points to Ollama (/api/chat) or an OpenAI-compatible
-// endpoint (/v1/chat/completions) and calls accordingly.
-export async function chatCompletion(messages: LLMMessage[]): Promise<LLMResponse>
-
-// Convenience: call chatCompletion and JSON.parse the response,
-// retrying once if the model returns malformed JSON.
-export async function jsonCompletion<T>(messages: LLMMessage[]): Promise<T>
-```
-
-**Detection logic:**
-- If `llmBaseUrl` contains `11434` or ends in a path without `/v1` → treat as Ollama → POST to `{baseUrl}/api/chat`
-- Otherwise → treat as OpenAI-compatible → POST to `{baseUrl}/v1/chat/completions`
-- Both use the same `messages` array; the wrapper handles response shape differences
+**Message examples (warm tone, not preachy):**
+- `go_for_it` → "You've got room for this. Your Pulse stays healthy at $420 after."
+- `think_twice` → "You can swing it, but it'll leave your Pulse at $85 — a bit thin for the rest of the month."
+- `tight` → "This month is already stretched. Pulse would drop to $30. Maybe wait until next cycle?"
+- `not_now` → "Your Pulse is already at its limit. This one's better left for later."
 
 **Checklist:**
-- [ ] Create `server/utils/llm.ts`
-- [ ] `chatCompletion()` — auto-detect Ollama vs OpenAI-compatible, call with `$fetch`
-- [ ] Map Ollama `{ message: { content } }` and OpenAI `{ choices[0].message.content }` to unified `LLMResponse`
-- [ ] `jsonCompletion()` — parse JSON, retry once on parse failure with an "output JSON only" reminder
-- [ ] Throw a meaningful error if the endpoint is unreachable (e.g. `LLM_UNAVAILABLE`)
+- [ ] Create `server/api/impulse/check.post.ts`
+- [ ] Reuse or extract Pulse calculation into a shared util (avoid duplicating pulse logic)
+- [ ] Fetch budget category spend if `categoryId` provided
+- [ ] Fetch this month's discretionary spending total
+- [ ] Fetch the nearest savings goal by ETA
+- [ ] Calculate `pulseAfter`, `budgetRemaining`, `savingsGoalDaysDelayed`
+- [ ] Determine verdict based on thresholds
+- [ ] Generate plain-language message per verdict
+- [ ] Return full response shape
 
 ---
 
-## 8.2 Categorization Prompt Design
+## 8.2 Impulse Check — UI Widget
 
-The LLM receives the user's category list plus a batch of uncategorized transactions and returns a JSON array of suggestions.
+The impulse check is accessed from a persistent button in the dashboard or nav — always one tap away. It opens a compact modal/sheet.
 
-### System prompt
+### Entry point
+
+A small floating action button on the dashboard, styled as a soft caramel pill:
 
 ```
-You are a personal finance assistant. Your job is to assign categories to bank transactions.
-
-You will receive:
-1. A list of available categories (id and name)
-2. A list of transactions (id, description, amount in cents, date)
-
-Respond with a JSON array only — no explanation, no markdown, no extra text.
-Each element: { "transactionId": "...", "categoryId": "...", "confidence": 0.0–1.0, "reason": "one short sentence" }
-
-Rules:
-- Only use categoryId values from the provided list.
-- If no category fits, omit that transaction from the output.
-- confidence: 0.9+ = very sure, 0.6–0.9 = likely, below 0.6 = uncertain.
+[ ✦ Impulse Check ]
 ```
 
-### User prompt
+Also accessible from: nav (bottom of sidebar), or a quick-access button on the Pulse card.
 
-```
-Categories:
-{{categories as JSON array}}
-
-Transactions:
-{{transactions as JSON array}}
-```
-
-### Batch size
-
-Send at most **25 transactions per request** to stay within typical context windows and keep latency reasonable.
-
----
-
-## 8.3 Database — Suggestion Storage
-
-Suggestions are stored temporarily so the user can review them without the LLM being called again. Accepted suggestions become real category assignments. Rejected or ignored suggestions are cleaned up.
-
-### New table: `category_suggestions`
-
-```typescript
-// server/database/schema.ts
-export const categorySuggestions = sqliteTable('category_suggestions', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull().references(() => users.id),
-  transactionId: text('transaction_id').notNull().references(() => transactions.id),
-  categoryId: text('category_id').notNull().references(() => categories.id),
-  confidence: real('confidence').notNull(),     // 0.0 – 1.0
-  reason: text('reason'),                       // short explanation from the LLM
-  status: text('status', {
-    enum: ['pending', 'accepted', 'rejected'],
-  }).notNull().default('pending'),
-  model: text('model').notNull(),               // e.g. "llama3.2" — for auditing
-  createdAt: text('created_at').notNull(),
-})
-
-export type CategorySuggestion = typeof categorySuggestions.$inferSelect
-```
-
-**Checklist:**
-- [ ] Add `categorySuggestions` table to schema
-- [ ] Export `CategorySuggestion` type
-- [ ] Run `npx drizzle-kit generate` + verify auto-migration
-
----
-
-## 8.4 Server API Endpoints
-
-### `POST /api/categorize/suggest` — Generate suggestions
-
-**File:** `server/api/categorize/suggest.post.ts`
-
-Fetches the user's uncategorized transactions (up to 25), calls the LLM, stores results.
-
-**Request body:** `{ limit?: number }` (default 25, max 25)
-
-**Implementation:**
-1. Auth via `requireUserSession(event)`
-2. Query transactions where `categoryId IS NULL` for the user's accounts, newest first, limited to `limit`
-3. Query all user categories
-4. If no uncategorized transactions → return `{ suggestions: [], skipped: 0 }`
-5. Build system + user prompts, call `jsonCompletion()`
-6. Validate each item: `transactionId` exists in the fetched set, `categoryId` exists in categories, `confidence` is a number
-7. Delete any existing `pending` suggestions for those transaction IDs (fresh run)
-8. Insert validated suggestions with `status = 'pending'`
-9. Return the suggestions with transaction and category details joined
-
-**Response:**
-```typescript
-{
-  suggestions: Array<{
-    id: string                  // suggestion id
-    transactionId: string
-    transactionDescription: string
-    transactionAmount: number   // cents
-    transactionDate: string
-    categoryId: string
-    categoryName: string
-    confidence: number
-    reason: string
-    status: 'pending'
-  }>
-  uncategorizedRemaining: number  // how many are left after this batch
-  model: string
-}
-```
-
-**Error cases:**
-- LLM unreachable → `503 { error: 'LLM_UNAVAILABLE', message: '...' }`
-- LLM returns invalid JSON after retry → `502 { error: 'LLM_PARSE_ERROR' }`
-- No categories configured → `400 { error: 'NO_CATEGORIES' }`
-
-**Checklist:**
-- [ ] Create `server/api/categorize/suggest.post.ts`
-- [ ] Query uncategorized transactions with account join (to filter by userId)
-- [ ] Query user categories
-- [ ] Call `jsonCompletion()` from `server/utils/llm.ts`
-- [ ] Validate LLM output (check IDs, confidence range, required fields)
-- [ ] Upsert suggestions (delete pending for same txn IDs, insert new)
-- [ ] Return enriched suggestion list + `uncategorizedRemaining`
-- [ ] Return proper error codes for LLM failures
-
----
-
-### `GET /api/categorize/suggestions` — List pending suggestions
-
-**File:** `server/api/categorize/suggestions.get.ts`
-
-Returns all `pending` suggestions for the current user, joined with transaction and category details.
-
-**Response:** Same shape as the `suggestions` array above.
-
-**Checklist:**
-- [ ] Create `server/api/categorize/suggestions.get.ts`
-- [ ] Query `categorySuggestions` where `userId = user.id AND status = 'pending'`
-- [ ] Join `transactions` and `categories` for display fields
-- [ ] Order by `confidence DESC`
-
----
-
-### `POST /api/categorize/accept` — Accept suggestions in bulk
-
-**File:** `server/api/categorize/accept.post.ts`
-
-Accepts a list of suggestion IDs. Applies the category to the transaction and marks the suggestion as accepted.
-
-**Request body:** `{ suggestionIds: string[] }`
-
-**Implementation:**
-1. Fetch suggestions where `id IN suggestionIds AND userId = user.id AND status = 'pending'`
-2. For each: update `transactions.categoryId = suggestion.categoryId`
-3. Mark suggestions as `accepted`
-4. Return count of accepted
-
-**Checklist:**
-- [ ] Create `server/api/categorize/accept.post.ts`
-- [ ] Validate suggestion ownership
-- [ ] Bulk-update transaction categories
-- [ ] Mark suggestions accepted
-- [ ] Return `{ accepted: number }`
-
----
-
-### `POST /api/categorize/reject` — Reject suggestions in bulk
-
-**File:** `server/api/categorize/reject.post.ts`
-
-Rejects a list of suggestion IDs without touching the transactions.
-
-**Request body:** `{ suggestionIds: string[] }`
-
-**Checklist:**
-- [ ] Create `server/api/categorize/reject.post.ts`
-- [ ] Validate ownership
-- [ ] Set status to `rejected`
-- [ ] Return `{ rejected: number }`
-
----
-
-### `DELETE /api/categorize/suggestions` — Clear all pending suggestions
-
-**File:** `server/api/categorize/suggestions.delete.ts`
-
-Deletes all pending suggestions for the user (to start fresh).
-
-**Checklist:**
-- [ ] Create `server/api/categorize/suggestions.delete.ts`
-- [ ] Delete where `userId = user.id AND status = 'pending'`
-
----
-
-### `GET /api/categorize/status` — LLM health check
-
-**File:** `server/api/categorize/status.get.ts`
-
-Returns whether the configured LLM is reachable, for the settings UI.
-
-**Response:**
-```typescript
-{
-  enabled: boolean       // NUXT_LLM_ENABLED
-  reachable: boolean     // ping succeeded
-  model: string
-  baseUrl: string        // masked — only show host, not API key
-  uncategorizedCount: number  // how many transactions need categorization
-  pendingSuggestions: number  // how many suggestions await review
-}
-```
-
-**Implementation:** Make a lightweight call to the LLM endpoint (Ollama: `GET {baseUrl}/api/tags`; OpenAI-compatible: `GET {baseUrl}/v1/models`) with a short timeout (3s). If it responds 200, `reachable = true`.
-
-**Checklist:**
-- [ ] Create `server/api/categorize/status.get.ts`
-- [ ] Ping endpoint with 3s timeout
-- [ ] Count uncategorized transactions for user
-- [ ] Count pending suggestions for user
-- [ ] Mask API key in baseUrl response
-
----
-
-## 8.5 LLM Settings Section
-
-**File:** `app/pages/settings.vue`
-
-Add an "AI Categorization" section to settings.
-
-### Layout:
+### Modal layout
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│  AI Categorization                                    │
+│  Impulse Check                                    [×] │
 │                                                       │
-│  Status:  ● Connected  llama3.2 on localhost:11434    │
-│           ● Unreachable — check your Ollama server    │
-│           ○ Disabled                                  │
+│  How much does it cost?                               │
+│  [$         ]                                         │
 │                                                       │
-│  LLM Endpoint    [http://localhost:11434        ]     │
-│  Model           [llama3.2                      ]     │
-│  API Key         [•••••••••••  (optional)       ]     │
-│                                    [Test Connection]  │
+│  What is it?  (optional)                              │
+│  [new headphones                    ]                 │
 │                                                       │
-│  Note: Set NUXT_LLM_BASE_URL / NUXT_LLM_MODEL in     │
-│  your .env file. Restart the server after changes.    │
+│  Budget category  (optional)                          │
+│  [Clothing & Personal ▾             ]                 │
 │                                                       │
-│  25 transactions need categorization                  │
-│  3 suggestions awaiting your review  [Review Now →]   │
+│                         [Check It]                    │
+├──────────────────────────────────────────────────────┤
+│                                                       │
+│  ✦ You've got room for this.                          │
+│    Your Pulse stays healthy at $420 after.            │
+│                                                       │
+│  Before:  $620   →   After:  $420                     │
+│                                                       │
+│  Clothing budget:  $45 remaining after this purchase  │
+│  ████████████████░░░░  82% used                       │
+│                                                       │
+│  Savings goal "New Laptop" pushed back ~3 days        │
+│                                                       │
 └──────────────────────────────────────────────────────┘
 ```
 
-**Notes:**
-- The endpoint/model/key fields are read-only displays of current config — they cannot be saved from the UI (they are env vars). Show a note explaining this.
-- "Test Connection" calls `GET /api/categorize/status` and shows the result inline.
-- "Review Now →" links to the `/transactions` page with the suggestions panel open (or a query param).
+**Verdict display:**
 
-**Checklist:**
-- [ ] Add AI Categorization section to `settings.vue`
-- [ ] Fetch status from `GET /api/categorize/status` on mount
-- [ ] Display connection status with color indicator
-- [ ] Show current config (read-only) with env var instructions
-- [ ] "Test Connection" button → re-fetch status
-- [ ] Show uncategorized count + pending suggestions count
-- [ ] "Review Now" link
-
----
-
-## 8.6 Categorization Review UI
-
-The review experience lives on the transactions page. When pending suggestions exist, a dismissible banner appears at the top. Clicking it opens a full review panel.
-
-### Banner (in `app/pages/transactions.vue`)
-
-```
-┌────────────────────────────────────────────────────────────┐
-│  ✦  AI found categories for 18 transactions   [Review] [×] │
-└────────────────────────────────────────────────────────────┘
-```
-
-### Review Panel / Modal
-
-A slide-over or modal showing all pending suggestions:
-
-```
-AI Category Suggestions                    [Accept All] [Reject All] [×]
-
-  ─────────────────────────────────────────────────────────────
-  Starbucks #4821          $6.50   Nov 12     →  Coffee & Dining
-  ●●●●○  High confidence  "Coffee shop based on merchant name"
-                                              [✓ Accept]  [✗ Skip]
-
-  Amazon Prime              $14.99  Nov 11    →  Subscriptions
-  ●●●●● Very high          "Recurring Amazon Prime subscription"
-                                              [✓ Accept]  [✗ Skip]
-
-  LCBO #0234               $38.00  Nov 10    →  Groceries
-  ●●○○○  Uncertain         "Liquor store — could be groceries"
-                                              [✓ Accept]  [✗ Skip]
-  ─────────────────────────────────────────────────────────────
-
-  [Accept Selected (12)]   [Generate More]
-```
+| Verdict | Color | Icon | Tone |
+|---|---|---|---|
+| `go_for_it` | Warm green | ✦ | Encouraging |
+| `think_twice` | Amber | ⚠ | Gentle caution |
+| `tight` | Orange | ◈ | Honest, not alarming |
+| `not_now` | Muted red | ✕ | Firm, not shaming |
 
 **Interactions:**
-- "Accept All" → `POST /api/categorize/accept` with all pending IDs
-- "Reject All" → `POST /api/categorize/reject` with all pending IDs
-- Individual accept/reject → same endpoints with single ID
-- "Generate More" → `POST /api/categorize/suggest` to get the next batch
-- After all accepted/rejected, panel closes and transaction list refreshes
+- Amount field auto-focuses on open
+- "Check It" → `POST /api/impulse/check` → animate in result section below
+- Result replaces previous result if user changes amount and re-checks
+- Close button or click-outside dismisses
+- Category dropdown populated from `GET /api/categories`
 
-**Composable:** `app/composables/useCategorize.ts`
+**Composable:** `app/composables/useImpulse.ts`
 
 ```typescript
-export function useCategorize() {
-  const suggestions = ref<CategorySuggestion[]>([])
-  const status = ref<CategorizeStatus | null>(null)
-  const generating = ref(false)
+export function useImpulse() {
+  const open = ref(false)
+  const amount = ref<number | null>(null)
+  const description = ref('')
+  const categoryId = ref<string | null>(null)
+  const result = ref<ImpulseCheckResult | null>(null)
+  const checking = ref(false)
 
-  async function fetchSuggestions()
-  async function generateSuggestions()
-  async function acceptSuggestions(ids: string[])
-  async function rejectSuggestions(ids: string[])
-  async function acceptAll()
-  async function rejectAll()
-  async function clearAll()
+  async function check(): Promise<void>
+  function reset(): void
 
-  const hasPending = computed(() => suggestions.value.length > 0)
-  const highConfidence = computed(() => suggestions.value.filter(s => s.confidence >= 0.85))
-
-  return { suggestions, status, generating, hasPending, highConfidence,
-           fetchSuggestions, generateSuggestions, acceptSuggestions,
-           rejectSuggestions, acceptAll, rejectAll, clearAll }
+  return { open, amount, description, categoryId, result, checking, check, reset }
 }
 ```
 
 **Checklist:**
-- [ ] Create `app/composables/useCategorize.ts`
-- [ ] Create suggestion banner component (conditional, dismissible)
-- [ ] Create review panel/modal with suggestion list
-- [ ] Confidence indicator (dots or bar)
-- [ ] Individual accept/reject per suggestion
-- [ ] "Accept All" / "Reject All" bulk actions
-- [ ] "Generate More" triggers new batch
-- [ ] Panel closes and list refreshes after all suggestions resolved
-- [ ] Wire banner to `app/pages/transactions.vue`
-- [ ] Show suggestion count in banner
-- [ ] Handle empty state (no more uncategorized transactions)
-- [ ] Handle LLM error state with friendly message
+- [ ] Create `app/composables/useImpulse.ts`
+- [ ] Create `app/components/ImpulseCheck.vue` — modal with form + result panel
+- [ ] Amount input (number, dollar formatted)
+- [ ] Optional description text input
+- [ ] Optional category dropdown (reuse category list)
+- [ ] "Check It" button → call `check()` → show result
+- [ ] Animated result reveal (smooth expand, not jarring)
+- [ ] Verdict badge with appropriate color + icon
+- [ ] Pulse before/after display
+- [ ] Budget remaining bar (only when category provided)
+- [ ] Savings goal impact line (only when a goal exists)
+- [ ] Add impulse check button to dashboard Pulse card
+- [ ] Add to sidebar nav (bottom, subtle)
 
 ---
 
-## 8.7 Auto-Suggest on Sync
+## 8.3 Recurring Detection Polish
 
-After a SimpleFIN sync completes, if new uncategorized transactions were added and an LLM is configured, automatically trigger a suggestion run in the background.
+Phase 2 added auto-detection of recurring transactions. This sub-phase improves the experience around managing and confirming those patterns.
 
-**File:** `server/api/sync/` (wherever the sync endpoint completes)
+### What's missing / rough today
 
-Add a non-blocking call after sync:
+- Detected recurring transactions show a generic indicator but offer no user control
+- False positives (one-time charges flagged as recurring) have no dismiss/ignore action
+- Missed patterns (real subscriptions not detected) have no "mark as recurring" action
+- No clear way to see all detected recurring items in one place outside the subscription tracker
+- Subscription tracker only shows subscriptions the user explicitly added or confirmed — not the pending detections backlog
 
+### 8.3.1 Unconfirmed Recurring Transactions Panel
+
+A new section on the Subscriptions page (or a dedicated modal from the dashboard) showing transactions flagged as recurring but not yet confirmed.
+
+```
+Unconfirmed Recurring Patterns
+
+  Netflix                  $17.99 / month    [Add to Subscriptions]  [Not recurring]
+  Spotify                  $9.99 / month     [Add to Subscriptions]  [Not recurring]
+  LCBO #0234               $38 / ~6 weeks    [Add to Subscriptions]  [Not recurring]
+```
+
+- "Add to Subscriptions" → pre-fill the subscription form with detected values → user confirms
+- "Not recurring" → dismiss for this merchant/pattern, don't resurface it
+- Dismissed patterns stored in a `dismissed_recurring` preference (simple JSON blob on the user record, or a small table)
+
+### 8.3.2 `GET /api/subscriptions/unconfirmed` — Pending detections
+
+**File:** `server/api/subscriptions/unconfirmed.get.ts`
+
+Returns transactions that match recurring patterns but haven't been matched to a subscription yet.
+
+**Response:**
 ```typescript
-// After sync completes — fire and forget
-if (config.llmEnabled) {
-  triggerSuggestionsForUser(userId).catch(() => {}) // non-blocking
+{
+  patterns: Array<{
+    merchantName: string
+    estimatedAmount: number     // median amount
+    estimatedFrequency: string  // 'monthly' | 'weekly' | 'annual' | 'irregular'
+    occurrences: number         // how many times seen
+    lastSeen: string            // ISO date
+    sampleTransactionIds: string[]
+  }>
 }
 ```
 
-**`triggerSuggestionsForUser(userId)`** is a shared server utility that runs the same logic as `suggest.post.ts` but is callable internally.
+**Checklist:**
+- [ ] Create `server/api/subscriptions/unconfirmed.get.ts`
+- [ ] Reuse or extend existing recurring detection logic
+- [ ] Exclude merchants already matched to a confirmed subscription
+- [ ] Exclude merchants the user has dismissed
+- [ ] Return patterns sorted by confidence (occurrences × recency)
+
+### 8.3.3 `POST /api/subscriptions/dismiss-pattern` — Dismiss a recurring pattern
+
+**File:** `server/api/subscriptions/dismiss-pattern.post.ts`
+
+Stores a dismissal so the merchant/pattern doesn't resurface.
+
+**Request body:** `{ merchantName: string }`
 
 **Checklist:**
-- [ ] Extract suggestion logic into `server/utils/categorize.ts` (shared between API and auto-trigger)
-- [ ] Call `triggerSuggestionsForUser()` at end of sync (fire and forget)
-- [ ] Only trigger if `llmEnabled` config is true
-- [ ] Add 30s timeout guard so a slow LLM doesn't hang the sync response
+- [ ] Create dismiss endpoint
+- [ ] Store in `users.dismissedPatterns` (JSON text column) or a small `dismissed_patterns` table
+- [ ] Return updated dismissal list
+
+### 8.3.4 Manual "Mark as Recurring" on Transactions
+
+On the transactions page, add a context action to manually flag a transaction as recurring. Opens the subscription add modal pre-filled with the merchant name and amount.
+
+**Checklist:**
+- [ ] Add "Mark as recurring" action to transaction row context menu / swipe action
+- [ ] Pre-fill subscription form: `name = merchant`, `amount = transaction amount`, `billingCycle = monthly` (user can change)
+- [ ] On confirm, creates subscription record and dismisses the merchant from unconfirmed patterns
+
+### 8.3.5 Dashboard "Recurring" nudge
+
+If there are unconfirmed recurring patterns, show a subtle nudge on the dashboard:
+
+```
+3 recurring patterns detected — Review them →
+```
+
+Links to the subscriptions page with the unconfirmed panel highlighted.
+
+**Checklist:**
+- [ ] Add unconfirmed count to `GET /api/subscriptions/summary` response
+- [ ] Show nudge on dashboard when count > 0
+- [ ] Nudge links to `/subscriptions?review=recurring`
+- [ ] Subscriptions page auto-scrolls to / highlights the unconfirmed panel when `?review=recurring` is present
 
 ---
 
 ## Build Order (Phase 8)
 
-### Step 1: Schema + Migration (8.3)
-- Add `categorySuggestions` table
-- Generate migration
+### Step 1: Impulse Check API (8.1)
+Extract Pulse logic into a shared util if not already, create `check.post.ts`.
 
-### Step 2: LLM Utility (8.1)
-- Create `server/utils/llm.ts`
-- Test Ollama locally with a simple prompt
+**Files created/modified:**
+- `server/api/impulse/check.post.ts`
+- `server/utils/pulse.ts` (extract from `pulse.get.ts` if needed)
 
-### Step 3: Core API Endpoints (8.4)
-- `suggest.post.ts`, `suggestions.get.ts`, `accept.post.ts`, `reject.post.ts`
-- `suggestions.delete.ts`, `status.get.ts`
+### Step 2: Impulse Check UI (8.2)
+Build the modal component and wire into the dashboard.
 
-### Step 4: Composable (8.6)
-- Create `useCategorize.ts`
+**Files created:**
+- `app/composables/useImpulse.ts`
+- `app/components/ImpulseCheck.vue`
 
-### Step 5: Review UI (8.6)
-- Suggestion banner on transactions page
-- Review panel/modal
+**Files modified:**
+- `app/pages/index.vue` — add impulse check button to Pulse card
+- `app/layouts/default.vue` — add sidebar entry
 
-### Step 6: Settings Section (8.5)
-- Add AI Categorization section to settings
+### Step 3: Unconfirmed Recurring API (8.3.1–8.3.3)
+Extend recurring detection to expose unconfirmed patterns and dismissals.
 
-### Step 7: Auto-Suggest on Sync (8.7)
-- Extract `server/utils/categorize.ts`
-- Wire into sync endpoint
+**Files created:**
+- `server/api/subscriptions/unconfirmed.get.ts`
+- `server/api/subscriptions/dismiss-pattern.post.ts`
 
-### Step 8: Polish + Testing
-- [ ] Start Ollama locally with `llama3.2` → verify status shows "Connected"
-- [ ] Import a batch of uncategorized transactions → trigger suggest → verify JSON response
-- [ ] Verify malformed LLM response triggers retry and graceful error
-- [ ] Accept all suggestions → verify transactions have categories applied
-- [ ] Reject suggestions → verify transactions unchanged
-- [ ] Run sync → verify auto-suggest triggers
-- [ ] Test with no categories configured → verify `NO_CATEGORIES` error shown
-- [ ] Test with Ollama unreachable → verify banner shows graceful error
-- [ ] Test with an OpenAI-compatible endpoint (e.g., set `NUXT_LLM_BASE_URL=https://api.openai.com`) → verify same flow works
-- [ ] Responsive check for review panel on mobile
+**Files modified:**
+- `server/api/subscriptions/summary.get.ts` — add `unconfirmedCount`
+
+### Step 4: Recurring UI (8.3.4–8.3.5)
+Add the unconfirmed panel to subscriptions, mark-as-recurring on transactions, and dashboard nudge.
+
+**Files modified:**
+- `app/pages/subscriptions.vue` — unconfirmed patterns panel
+- `app/pages/transactions.vue` — "Mark as recurring" action
+- `app/pages/index.vue` — recurring nudge
+
+### Step 5: Testing + Polish
+- [ ] Enter a purchase amount → verify verdict matches expected thresholds
+- [ ] Enter amount that exceeds Pulse → verify `not_now` verdict and correct message tone
+- [ ] Enter amount with a category → verify budget remaining shown correctly
+- [ ] Verify savings goal delay is calculated (or gracefully absent if no goals)
+- [ ] Unconfirmed patterns panel shows only non-subscription, non-dismissed merchants
+- [ ] "Add to Subscriptions" pre-fills subscription form correctly
+- [ ] "Not recurring" dismisses and hides pattern — doesn't reappear on refresh
+- [ ] "Mark as recurring" on transaction opens subscription form pre-filled
+- [ ] Dashboard nudge appears when unconfirmed count > 0
+- [ ] Dashboard nudge disappears after all patterns confirmed or dismissed
+- [ ] Impulse check modal is accessible from dashboard and sidebar
+- [ ] Responsive layout check (modal on mobile)
 
 ---
 
 ## Definition of Done (Phase 8)
 
-- [ ] LLM provider configured via env vars; supports Ollama and any OpenAI-compatible API
-- [ ] Server fetches uncategorized transactions and calls LLM for suggestions
-- [ ] Suggestions stored in DB with confidence + reason
-- [ ] User can review, accept, and reject suggestions in a focused review panel
-- [ ] "Accept All" applies categories to all transactions in one action
-- [ ] Auto-suggest triggers silently after bank sync
-- [ ] Settings page shows LLM status and uncategorized count
-- [ ] LLM unreachable shows graceful error, no crashes
-- [ ] All existing functionality unaffected when LLM is disabled or unconfigured
+- [ ] Impulse check modal accessible from dashboard and nav
+- [ ] Check returns verdict, pulse before/after, budget impact, savings goal impact
+- [ ] Verdict tone is warm and non-judgmental across all four states
+- [ ] Unconfirmed recurring patterns visible and actionable on subscriptions page
+- [ ] Patterns can be confirmed (→ subscription) or dismissed (→ never resurfaces)
+- [ ] Transactions page has "Mark as recurring" action
+- [ ] Dashboard shows nudge when unconfirmed patterns exist
+- [ ] All existing subscription and transaction functionality unaffected

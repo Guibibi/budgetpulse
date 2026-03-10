@@ -41,7 +41,7 @@ function onChange(value: unknown) {
 <template>
   <USelect
     :model-value="selected"
-    :options="options"
+    :items="options"
     size="xs"
     class="w-28"
     @update:model-value="onChange"

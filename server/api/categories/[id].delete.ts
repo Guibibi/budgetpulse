@@ -1,6 +1,15 @@
 import { eq } from 'drizzle-orm'
-import { categories, transactions, users } from '../../database/schema'
+import {
+  categories,
+  categorizationRules,
+  householdSplitDefaults,
+  recurringExpenses,
+  subscriptions,
+  transactions,
+  users,
+} from '../../database/schema'
 import { useDB } from '../../utils/db'
+import { hasChildCategories } from '../../utils/categories'
 
 export default defineEventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -34,11 +43,36 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' })
   }
 
+  if (await hasChildCategories(db, id)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: 'Delete or move sub-categories before deleting this group',
+    })
+  }
+
   // Null out categoryId on affected transactions before deleting
   await db
     .update(transactions)
     .set({ categoryId: null })
     .where(eq(transactions.categoryId, id))
+
+  await db
+    .update(subscriptions)
+    .set({ categoryId: null })
+    .where(eq(subscriptions.categoryId, id))
+
+  await db
+    .update(recurringExpenses)
+    .set({ categoryId: null })
+    .where(eq(recurringExpenses.categoryId, id))
+
+  await db
+    .delete(categorizationRules)
+    .where(eq(categorizationRules.categoryId, id))
+
+  await db
+    .delete(householdSplitDefaults)
+    .where(eq(householdSplitDefaults.categoryId, id))
 
   await db.delete(categories).where(eq(categories.id, id))
 

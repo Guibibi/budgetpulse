@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { accounts, transactions } from '../../database/schema'
+import { requireAssignableCategory } from '../../utils/categories'
 import { useDB } from '../../utils/db'
 import { canAccessAccount } from '../../utils/household'
 
@@ -60,7 +61,14 @@ export default defineEventHandler(async (event) => {
   }
 
   if (categoryId !== undefined) {
-    updates.categoryId = categoryId ?? null
+    if (categoryId === null || categoryId === '') {
+      updates.categoryId = null
+    } else if (typeof categoryId === 'string') {
+      const category = await requireAssignableCategory(db, sessionUser.id, categoryId)
+      updates.categoryId = category.id
+    } else {
+      throw createError({ statusCode: 400, statusMessage: 'categoryId must be a valid id or null' })
+    }
   }
 
   if (isRecurring !== undefined) {

@@ -766,7 +766,7 @@ onMounted(async () => {
                 <UInput v-model="editForm.targetDate" type="date" />
               </UFormField>
               <UFormField label="Status">
-                <USelect v-model="editForm.status" :options="statusOptions" />
+                <USelect v-model="editForm.status" :items="statusOptions" />
               </UFormField>
             </div>
 
@@ -784,7 +784,7 @@ onMounted(async () => {
               <UFormField label="Type">
                 <USelect
                   v-model="transactionForm.type"
-                  :options="[
+                  :items="[
                     { label: 'Deposit', value: 'deposit' },
                     { label: 'Withdrawal', value: 'withdrawal' },
                   ]"

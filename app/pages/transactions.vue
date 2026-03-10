@@ -11,7 +11,7 @@
         <UFormField label="Scope">
           <USelect
             v-model="filters.scope"
-            :options="scopeOptions"
+            :items="scopeOptions"
             placeholder="All"
           />
         </UFormField>
@@ -19,7 +19,7 @@
         <UFormField label="Account">
           <USelect
             v-model="filters.accountId"
-            :options="accountFilterOptions"
+            :items="accountFilterOptions"
             placeholder="All accounts"
           />
         </UFormField>
@@ -27,7 +27,7 @@
         <UFormField label="Category">
           <USelect
             v-model="filters.categoryId"
-            :options="categoryFilterOptions"
+            :items="categoryFilterOptions"
             placeholder="All categories"
           />
         </UFormField>
@@ -156,7 +156,7 @@
         <UFormField label="Category">
           <USelect
             v-model="categoryAssignId"
-            :options="categorySelectOptions"
+            :items="categorySelectOptions"
             placeholder="Select category"
           />
         </UFormField>
@@ -186,6 +186,8 @@
 </template>
 
 <script setup lang="ts">
+import { buildGroupedLeafCategoryItems } from '../utils/categories'
+
 definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
@@ -222,6 +224,8 @@ interface Account {
 interface Category {
   id: string
   name: string
+  parentId?: string | null
+  isAssignable?: boolean
 }
 
 interface CategoryBudgetContext {
@@ -273,13 +277,15 @@ const accountFilterOptions = computed(() => [
 ])
 
 const categoryFilterOptions = computed(() => [
-  { label: 'All categories', value: '' },
-  { label: 'Uncategorized', value: 'uncategorized' },
-  ...categories.value.map((c) => ({ label: c.name, value: c.id })),
+  [
+    { label: 'All categories', value: '' },
+    { label: 'Uncategorized', value: 'uncategorized' },
+  ],
+  ...buildGroupedLeafCategoryItems(categories.value),
 ])
 
 const categorySelectOptions = computed(() =>
-  categories.value.map((c) => ({ label: c.name, value: c.id })),
+  buildGroupedLeafCategoryItems(categories.value),
 )
 
 const categoryBudgetContext = ref<CategoryBudgetContext | null>(null)

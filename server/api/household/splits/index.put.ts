@@ -1,6 +1,7 @@
 import { and, eq, isNull, or } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { categories, householdSplitDefaults, users } from '../../../database/schema'
+import { hasChildCategories } from '../../../utils/categories'
 import { useDB } from '../../../utils/db'
 import { requireHouseholdOwner } from '../../../utils/household'
 
@@ -133,6 +134,13 @@ export default defineEventHandler(async (event) => {
 
     if (!category) {
       throw createError({ statusCode: 404, statusMessage: `Category ${override.categoryId} not found` })
+    }
+
+    if (await hasChildCategories(db, override.categoryId)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: `Category ${override.categoryId} is a group. Choose a sub-category.`,
+      })
     }
 
     await upsertSplitDefault(

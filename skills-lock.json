@@ -31,6 +31,11 @@
       "sourceType": "github",
       "computedHash": "0e72c2b2563556bc027cd025d0b3e11bf7147f362f4815ac9ad083ccbac55750"
     },
+    "simple": {
+      "source": "roin-orca/skills",
+      "sourceType": "github",
+      "computedHash": "cfde9dde00c9b1f8934e0312440a5ae2ed76dbd81e49ba7433e0e63ea6551d13"
+    },
     "vite": {
       "source": "onmax/nuxt-skills",
       "sourceType": "github",

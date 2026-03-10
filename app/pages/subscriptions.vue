@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { buildGroupedLeafCategoryItems } from '../utils/categories'
+
 definePageMeta({ middleware: 'auth', layout: 'default' })
 
 interface SubscriptionResponse {
@@ -28,6 +30,8 @@ interface AccountOption {
 interface CategoryOption {
   id: string
   name: string
+  parentId?: string | null
+  isAssignable?: boolean
 }
 
 interface SyncStatusResponse {
@@ -159,11 +163,9 @@ const accountOptions = computed(() => [
 ])
 
 const categoryOptions = computed(() => [
-  { label: 'No category', value: '' },
-  ...((categoriesData.value ?? []).map(category => ({
-    label: category.name,
-    value: category.id,
-  }))),
+  ...buildGroupedLeafCategoryItems(categoriesData.value ?? [], {
+    emptyOption: { label: 'No category', value: '' },
+  }),
 ])
 
 const frequencyOptions = [
@@ -797,16 +799,16 @@ onMounted(() => {
               <UInput v-model.number="createForm.amount" type="number" step="0.01" min="0.01" />
             </UFormField>
             <UFormField label="Frequency" required>
-              <USelect v-model="createForm.frequency" :options="frequencyOptions" />
+              <USelect v-model="createForm.frequency" :items="frequencyOptions" />
             </UFormField>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Account">
-              <USelect v-model="createForm.accountId" :options="accountOptions" />
+              <USelect v-model="createForm.accountId" :items="accountOptions" />
             </UFormField>
             <UFormField label="Category">
-              <USelect v-model="createForm.categoryId" :options="categoryOptions" />
+              <USelect v-model="createForm.categoryId" :items="categoryOptions" />
             </UFormField>
           </div>
 
@@ -840,21 +842,21 @@ onMounted(() => {
               <UInput v-model.number="detailForm.amount" type="number" step="0.01" min="0.01" />
             </UFormField>
             <UFormField label="Frequency" required>
-              <USelect v-model="detailForm.frequency" :options="frequencyOptions" />
+              <USelect v-model="detailForm.frequency" :items="frequencyOptions" />
             </UFormField>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Account">
-              <USelect v-model="detailForm.accountId" :options="accountOptions" />
+              <USelect v-model="detailForm.accountId" :items="accountOptions" />
             </UFormField>
             <UFormField label="Category">
-              <USelect v-model="detailForm.categoryId" :options="categoryOptions" />
+              <USelect v-model="detailForm.categoryId" :items="categoryOptions" />
             </UFormField>
           </div>
 
           <UFormField label="Status">
-            <USelect v-model="detailForm.status" :options="statusOptions" />
+            <USelect v-model="detailForm.status" :items="statusOptions" />
           </UFormField>
 
           <UFormField label="Next Billing Date">
