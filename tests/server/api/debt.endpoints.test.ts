@@ -19,6 +19,8 @@ describe('debt endpoints', () => {
   let db: ReturnType<typeof createTestDb>['db']
 
   beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(NOW))
     vi.resetModules()
 
     const testDb = createTestDb()
@@ -89,6 +91,7 @@ describe('debt endpoints', () => {
 
   afterEach(() => {
     sqlite.close()
+    vi.useRealTimers()
   })
 
   it('returns debt overview with per-card and aggregate metrics', async () => {
@@ -189,5 +192,32 @@ describe('debt endpoints', () => {
     expect(result.recommendation).toBe('snowball')
 
     vi.doUnmock('../../../server/utils/debt-simulator')
+  })
+
+  it('returns required payment for a target month', async () => {
+    ;(globalThis.getQuery as Mock).mockReturnValue({
+      targetMonth: '2026-12',
+      strategy: 'avalanche',
+    })
+
+    const { default: handler } = await import('../../../server/api/debt/required-payment.get')
+    const result = await handler({} as never)
+
+    expect(result.targetMonth).toBe('2026-12')
+    expect(result.requiredMonthlyPayment).toBeGreaterThanOrEqual(30)
+    expect(result.projectedPayoffDate <= result.targetMonth).toBe(true)
+    expect(result.feasible).toBe(true)
+  })
+
+  it('validates target month for required payment endpoint', async () => {
+    ;(globalThis.getQuery as Mock).mockReturnValue({
+      targetMonth: '2026-03',
+    })
+
+    const { default: handler } = await import('../../../server/api/debt/required-payment.get')
+
+    await expect(handler({} as never)).rejects.toMatchObject({
+      statusCode: 400,
+    })
   })
 })

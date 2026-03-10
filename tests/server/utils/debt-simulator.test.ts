@@ -1,8 +1,17 @@
 import {
+  calculateRequiredMonthlyPayment,
   calculateMinimumPayment,
   simulatePayoff,
   type CardDebt,
 } from '../../../server/utils/debt-simulator'
+
+function monthFromNow(offsetMonths: number) {
+  const now = new Date()
+  const monthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1))
+  const year = monthDate.getUTCFullYear()
+  const month = String(monthDate.getUTCMonth() + 1).padStart(2, '0')
+  return `${year}-${month}`
+}
 
 describe('debt simulator', () => {
   it('calculates minimum payment with 2% floor at $10', () => {
@@ -53,5 +62,61 @@ describe('debt simulator', () => {
 
     expect(result.capped).toBe(true)
     expect(result.totalMonths).toBe(360)
+  })
+
+  it('computes a required payment that reaches the target payoff month', () => {
+    const cards: CardDebt[] = [
+      {
+        id: 'card-1',
+        name: 'Card 1',
+        balance: 1200,
+        apr: 0.21,
+        minimumPayment: 24,
+      },
+      {
+        id: 'card-2',
+        name: 'Card 2',
+        balance: 600,
+        apr: 0.12,
+        minimumPayment: 12,
+      },
+    ]
+
+    const targetMonth = monthFromNow(18)
+    const required = calculateRequiredMonthlyPayment(cards, targetMonth, 'avalanche')
+    const outcome = simulatePayoff(cards, required.requiredMonthlyPayment, 'avalanche')
+
+    expect(required.feasible).toBe(true)
+    expect(required.requiredMonthlyPayment).toBeGreaterThanOrEqual(36)
+    expect(outcome.capped).toBe(false)
+    expect(outcome.payoffDate <= targetMonth).toBe(true)
+  })
+
+  it('requires a higher payment for earlier target payoff months', () => {
+    const cards: CardDebt[] = [
+      {
+        id: 'card-1',
+        name: 'Card 1',
+        balance: 3000,
+        apr: 0.22,
+        minimumPayment: 60,
+      },
+      {
+        id: 'card-2',
+        name: 'Card 2',
+        balance: 2000,
+        apr: 0.16,
+        minimumPayment: 40,
+      },
+    ]
+
+    const laterTarget = monthFromNow(24)
+    const earlierTarget = monthFromNow(12)
+    const forLater = calculateRequiredMonthlyPayment(cards, laterTarget, 'avalanche')
+    const forEarlier = calculateRequiredMonthlyPayment(cards, earlierTarget, 'avalanche')
+
+    expect(forLater.feasible).toBe(true)
+    expect(forEarlier.feasible).toBe(true)
+    expect(forEarlier.requiredMonthlyPayment).toBeGreaterThan(forLater.requiredMonthlyPayment)
   })
 })

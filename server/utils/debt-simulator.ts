@@ -61,6 +61,10 @@ function getMonthKey(offsetMonths: number): string {
   return `${year}-${month}`
 }
 
+function isOnOrBeforeMonth(left: string, right: string) {
+  return left <= right
+}
+
 function sortCards(cards: WorkingCard[], strategy: DebtStrategy) {
   if (strategy === 'avalanche') {
     return [...cards].sort((a, b) =>
@@ -219,5 +223,84 @@ export function simulatePayoff(
     totalPaid: centsToDollars(totalPaidCents),
     timeline,
     capped,
+  }
+}
+
+export interface RequiredPaymentResult {
+  requiredMonthlyPayment: number
+  projectedPayoffDate: string
+  feasible: boolean
+}
+
+function canHitTargetMonth(
+  cards: CardDebt[],
+  paymentCents: number,
+  strategy: DebtStrategy,
+  targetMonth: string,
+): { hit: boolean, payoffDate: string } {
+  const result = simulatePayoff(cards, centsToDollars(paymentCents), strategy)
+  const hit = !result.capped && isOnOrBeforeMonth(result.payoffDate, targetMonth)
+  return { hit, payoffDate: result.payoffDate }
+}
+
+function estimateOneMonthPayoffCents(cards: CardDebt[]): number {
+  const normalized = normalizeCards(cards)
+  const totalBalanceCents = normalized.reduce((sum, card) => sum + card.balanceCents, 0)
+  const firstMonthInterestCents = normalized.reduce((sum, card) => (
+    sum + calculateMonthlyInterestCents(card.balanceCents, card.apr)
+  ), 0)
+  return totalBalanceCents + firstMonthInterestCents
+}
+
+export function calculateRequiredMonthlyPayment(
+  cards: CardDebt[],
+  targetMonth: string,
+  strategy: DebtStrategy,
+): RequiredPaymentResult {
+  const normalized = normalizeCards(cards)
+  if (normalized.length === 0) {
+    return {
+      requiredMonthlyPayment: 0,
+      projectedPayoffDate: getMonthKey(0),
+      feasible: true,
+    }
+  }
+
+  const minimumPaymentCents = normalized.reduce((sum, card) => sum + card.minimumPaymentCents, 0)
+  const minimumAttempt = canHitTargetMonth(cards, minimumPaymentCents, strategy, targetMonth)
+  if (minimumAttempt.hit) {
+    return {
+      requiredMonthlyPayment: centsToDollars(minimumPaymentCents),
+      projectedPayoffDate: minimumAttempt.payoffDate,
+      feasible: true,
+    }
+  }
+
+  let low = minimumPaymentCents
+  let high = Math.max(low, estimateOneMonthPayoffCents(cards))
+  const highAttempt = canHitTargetMonth(cards, high, strategy, targetMonth)
+  if (!highAttempt.hit) {
+    return {
+      requiredMonthlyPayment: centsToDollars(high),
+      projectedPayoffDate: highAttempt.payoffDate,
+      feasible: false,
+    }
+  }
+
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    const attempt = canHitTargetMonth(cards, mid, strategy, targetMonth)
+    if (attempt.hit) {
+      high = mid
+    } else {
+      low = mid + 1
+    }
+  }
+
+  const finalAttempt = canHitTargetMonth(cards, low, strategy, targetMonth)
+  return {
+    requiredMonthlyPayment: centsToDollars(low),
+    projectedPayoffDate: finalAttempt.payoffDate,
+    feasible: finalAttempt.hit,
   }
 }

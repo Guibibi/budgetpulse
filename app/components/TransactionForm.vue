@@ -15,7 +15,25 @@
       </UFormField>
 
       <UFormField label="Date" required>
-        <UInput v-model="form.date" type="date" />
+        <UPopover>
+          <UButton
+            type="button"
+            color="neutral"
+            variant="outline"
+            icon="i-heroicons-calendar-days"
+            class="w-full min-w-44 justify-start"
+          >
+            {{ formatDateLabel(form.date) }}
+          </UButton>
+          <template #content="{ close }">
+            <UCalendar
+              v-model="dateValue"
+              month-controls
+              year-controls
+              @update:model-value="close()"
+            />
+          </template>
+        </UPopover>
       </UFormField>
     </div>
 
@@ -47,6 +65,7 @@
 </template>
 
 <script setup lang="ts">
+import { parseDate, type DateValue } from '@internationalized/date'
 import { buildGroupedLeafCategoryItems } from '../utils/categories'
 
 interface Account {
@@ -78,6 +97,7 @@ interface TransactionSubmitData {
 }
 
 const NO_CATEGORY_VALUE = '__no_category__'
+const NO_ACCOUNT_VALUE = '__no_account__'
 
 const props = withDefaults(
   defineProps<{
@@ -103,14 +123,17 @@ const form = ref<TransactionFormData>({
   description: props.initial.description ?? '',
   amount: props.initial.amount ?? 0,
   date: props.initial.date ?? today,
-  accountId: props.initial.accountId ?? '',
+  accountId: props.initial.accountId ?? NO_ACCOUNT_VALUE,
   categoryId: props.initial.categoryId ?? NO_CATEGORY_VALUE,
 })
 
 const validationError = ref('')
 
 const accountOptions = computed(() =>
-  props.accounts.map((a) => ({ label: a.name, value: a.id })),
+  [
+    { label: 'Select account', value: NO_ACCOUNT_VALUE },
+    ...props.accounts.map((a) => ({ label: a.name, value: a.id })),
+  ],
 )
 
 const categoryOptions = computed(() =>
@@ -118,6 +141,28 @@ const categoryOptions = computed(() =>
     emptyOption: { label: 'Uncategorized', value: NO_CATEGORY_VALUE },
   }),
 )
+
+function toDateValue(value: string): DateValue {
+  try {
+    return parseDate(value)
+  } catch {
+    return parseDate(today)
+  }
+}
+
+const dateValue = computed<DateValue>({
+  get: () => toDateValue(form.value.date),
+  set: (value) => {
+    form.value.date = value.toString()
+  },
+})
+
+function formatDateLabel(value: string) {
+  const safeValue = value.includes('T') ? value : `${value}T00:00:00`
+  const date = new Date(safeValue)
+  if (Number.isNaN(date.getTime())) return 'Select date'
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
 
 function handleSubmit() {
   validationError.value = ''
@@ -134,7 +179,7 @@ function handleSubmit() {
     validationError.value = 'Date is required.'
     return
   }
-  if (!form.value.accountId) {
+  if (!form.value.accountId || form.value.accountId === NO_ACCOUNT_VALUE) {
     validationError.value = 'Account is required.'
     return
   }
