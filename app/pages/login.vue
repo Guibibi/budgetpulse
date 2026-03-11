@@ -25,7 +25,7 @@ async function handleSubmit() {
     }
   }
   catch (err: any) {
-    errorMsg.value = err?.data?.statusMessage ?? err?.message ?? 'An error occurred'
+    errorMsg.value = err?.data?.statusMessage ?? err?.message ?? 'Could not sign you in right now. Please try again.'
   }
   finally {
     loading.value = false

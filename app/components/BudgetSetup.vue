@@ -136,7 +136,7 @@ async function saveAll() {
     emit('complete')
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    errorMessage.value = e?.data?.statusMessage ?? 'Failed to save budgets.'
+    errorMessage.value = e?.data?.statusMessage ?? 'Could not save your budget changes. Try again.'
   } finally {
     saving.value = false
   }
@@ -151,9 +151,9 @@ onMounted(() => {
   <div class="space-y-4">
     <div class="flex items-start justify-between gap-3">
       <div>
-        <h3 class="text-lg font-semibold">Budget Setup</h3>
+        <h3 class="text-lg font-semibold">Monthly Budget Setup</h3>
         <p class="text-sm text-gray-500">
-          Set monthly budgets and mark essential categories.
+          Set a monthly amount for each category and mark essentials.
         </p>
       </div>
       <div class="text-right">
@@ -170,7 +170,7 @@ onMounted(() => {
 
     <template v-else>
       <div class="flex items-center justify-between">
-        <p class="text-xs text-gray-500">Based on your last 3 months of spending</p>
+        <p class="text-xs text-gray-500">Suggestions are based on your recent spending history.</p>
         <div class="flex gap-2">
           <UButton
             size="xs"
@@ -203,8 +203,8 @@ onMounted(() => {
               <span v-if="row.icon" class="mr-1">{{ row.icon }}</span>{{ row.name }}
             </p>
             <p v-if="row.suggestion" class="text-xs text-gray-500">
-              Avg {{ formatMoney(row.suggestion.avgMonthlySpend) }}
-              · {{ row.suggestion.monthsOfData }} month{{ row.suggestion.monthsOfData > 1 ? 's' : '' }} data
+              Average spend {{ formatMoney(row.suggestion.avgMonthlySpend) }}
+              over {{ row.suggestion.monthsOfData }} month{{ row.suggestion.monthsOfData > 1 ? 's' : '' }}
             </p>
           </div>
 
@@ -228,11 +228,11 @@ onMounted(() => {
         </div>
       </div>
 
-      <p v-else class="text-sm text-gray-500">No categories found. Create categories first in settings.</p>
+      <p v-else class="text-sm text-gray-500">No categories yet. Create categories in Settings first.</p>
 
       <div class="flex justify-end">
         <UButton :loading="saving" @click="saveAll">
-          Save All
+          Save Budgets
         </UButton>
       </div>
     </template>

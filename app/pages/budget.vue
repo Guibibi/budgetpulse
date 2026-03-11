@@ -214,12 +214,12 @@ function categoryNudge(category: BudgetCategory) {
   }
 
   if (suggestion.avgMonthlySpend > category.budgetAmount * 1.05) {
-    return `Over target ${suggestion.monthsOfData} months. Adjust to ${formatMoney(suggestion.realisticBudget)}?`
+    return `You've averaged ${formatMoney(suggestion.avgMonthlySpend)} over ${suggestion.monthsOfData} months. Consider raising this to ${formatMoney(suggestion.realisticBudget)}.`
   }
 
   if (suggestion.avgMonthlySpend < category.budgetAmount * 0.8) {
     const freeUp = Math.max(0, category.budgetAmount - suggestion.realisticBudget)
-    return `Average is ${formatMoney(suggestion.avgMonthlySpend)}. Lower to ${formatMoney(suggestion.realisticBudget)} and free up ${formatMoney(freeUp)}?`
+    return `You've averaged ${formatMoney(suggestion.avgMonthlySpend)}. Lowering to ${formatMoney(suggestion.realisticBudget)} could free up ${formatMoney(freeUp)}.`
   }
 
   return null
@@ -234,7 +234,7 @@ async function loadSummary() {
     })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    summaryError.value = e?.data?.statusMessage ?? 'Failed to load budget summary.'
+    summaryError.value = e?.data?.statusMessage ?? 'Could not load this month\'s budget. Try refreshing.'
     summary.value = null
   } finally {
     summaryLoading.value = false
@@ -311,7 +311,7 @@ onMounted(() => {
         </div>
 
         <UButton icon="i-heroicons-cog-6-tooth" variant="soft" @click="setupOpen = true">
-          Edit Budgets
+          Edit Monthly Budgets
         </UButton>
       </div>
 
@@ -331,7 +331,7 @@ onMounted(() => {
           </p>
         </div>
         <div class="bp-metric-chip">
-          <p class="bp-metric-label">Categories Over</p>
+          <p class="bp-metric-label">Over Budget</p>
           <p class="bp-metric-value" :class="overBudgetCount > 0 ? 'text-rose-300' : 'text-emerald-300'">
             {{ overBudgetCount }} / {{ budgetedCategoryCount }}
           </p>
@@ -349,7 +349,7 @@ onMounted(() => {
       <div v-else-if="summary" class="space-y-2">
         <p class="text-sm text-gray-400">
           Spent <span class="font-semibold text-gray-100">{{ formatMoney(summary.totalSpent) }}</span>
-          of {{ formatMoney(summary.totalBudgeted) }} budget ({{ Math.round(totalPercentUsed) }}%)
+          of {{ formatMoney(summary.totalBudgeted) }} this month ({{ Math.round(totalPercentUsed) }}%)
         </p>
         <div class="h-3 overflow-hidden rounded bg-gray-800">
           <div class="h-full transition-all" :class="totalPercentClass" :style="{ width: totalPercentWidth }" />
@@ -363,7 +363,7 @@ onMounted(() => {
     >
       <p class="text-sm text-amber-100">
         {{ summary.uncategorizedCount }} uncategorized transaction{{ summary.uncategorizedCount > 1 ? 's' : '' }}
-        ({{ formatMoney(summary.totalUncategorized) }}) are not tracked against any budget.
+        totaling {{ formatMoney(summary.totalUncategorized) }} are not counted toward any category budget.
       </p>
       <div class="flex items-center gap-2">
         <NuxtLink :to="uncategorizedLink" class="text-sm font-medium text-amber-100 underline">
@@ -378,7 +378,7 @@ onMounted(() => {
     <div v-if="noBudgetsSet" class="bp-surface-panel bp-accent-rail rounded-lg p-5">
       <h2 class="text-lg font-semibold text-gray-100">Set your first monthly budgets</h2>
       <p class="mt-1 text-sm text-gray-400">
-        Add target amounts by category to track budget versus actual spending.
+        Add target amounts by category so you can compare planned spending with actual spending.
       </p>
       <UButton class="mt-3" @click="setupOpen = true">
         Start Budget Setup
@@ -387,7 +387,7 @@ onMounted(() => {
 
     <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
       <h2 class="mb-3 text-lg font-semibold text-gray-100">Essential</h2>
-      <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-400">No essential budgets yet.</div>
+      <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-400">No essential categories have a budget yet.</div>
       <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <button
           v-for="category in budgetedEssential"
@@ -421,7 +421,7 @@ onMounted(() => {
 
     <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
       <h2 class="mb-3 text-lg font-semibold text-gray-100">Discretionary</h2>
-      <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-400">No discretionary budgets yet.</div>
+      <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-400">No discretionary categories have a budget yet.</div>
       <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <button
           v-for="category in budgetedDiscretionary"
@@ -459,7 +459,7 @@ onMounted(() => {
         class="flex w-full items-center justify-between rounded-lg border border-dashed border-gray-700 p-3"
         @click="showUnbudgeted = !showUnbudgeted"
       >
-        <span class="font-medium text-gray-100">Unbudgeted Categories With Spending</span>
+        <span class="font-medium text-gray-100">Spending Without a Budget</span>
         <span class="text-sm text-gray-500">{{ showUnbudgeted ? 'Hide' : 'Show' }}</span>
       </button>
 
@@ -476,7 +476,7 @@ onMounted(() => {
             <p class="font-medium text-gray-100">
               <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
             </p>
-            <p class="text-xs text-gray-500">Set a budget for this category?</p>
+            <p class="text-xs text-gray-500">Set a budget to include this spending in monthly tracking.</p>
           </div>
           <span class="text-sm font-semibold text-rose-300">{{ formatMoney(category.spent) }}</span>
         </div>
@@ -489,7 +489,7 @@ onMounted(() => {
         <span class="text-xs text-gray-500">Last 6 months</span>
       </div>
       <div v-if="historyLoading" class="h-64 animate-pulse rounded bg-gray-800" />
-      <div v-else-if="history.length === 0" class="text-sm text-gray-400">Not enough data yet.</div>
+      <div v-else-if="history.length === 0" class="text-sm text-gray-400">Need more history before we can show a trend.</div>
       <ClientOnly v-else>
         <div class="h-72">
           <Bar :data="chartData" :options="chartOptions" />

@@ -1,16 +1,16 @@
 <template>
   <form class="space-y-5" @submit.prevent="handleSubmit">
     <UFormField label="Description" required>
-      <UInput v-model="form.description" placeholder="e.g. Grocery store" />
+      <UInput v-model="form.description" placeholder="e.g. Grocery store or paycheck" />
     </UFormField>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <UFormField label="Amount ($)" required>
+      <UFormField label="Amount" required>
         <UInput
           v-model.number="form.amount"
           type="number"
           step="0.01"
-          placeholder="e.g. -45.00 (negative = expense)"
+          placeholder="e.g. -45.00 for spending, 1200.00 for income"
         />
       </UFormField>
 
@@ -42,7 +42,7 @@
         <USelect
           v-model="form.accountId"
           :items="accountOptions"
-          placeholder="Select account"
+          placeholder="Choose an account"
         />
       </UFormField>
 
@@ -50,7 +50,7 @@
         <USelect
           v-model="form.categoryId"
           :items="categoryOptions"
-          placeholder="Uncategorized"
+          placeholder="Leave uncategorized"
         />
       </UFormField>
     </div>
@@ -107,7 +107,7 @@ const props = withDefaults(
     submitLabel?: string
   }>(),
   {
-    submitLabel: 'Save',
+    submitLabel: 'Save transaction',
     initial: () => ({}),
   },
 )
@@ -160,7 +160,7 @@ const dateValue = computed<DateValue>({
 function formatDateLabel(value: string) {
   const safeValue = value.includes('T') ? value : `${value}T00:00:00`
   const date = new Date(safeValue)
-  if (Number.isNaN(date.getTime())) return 'Select date'
+  if (Number.isNaN(date.getTime())) return 'Choose a date'
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
@@ -168,19 +168,19 @@ function handleSubmit() {
   validationError.value = ''
 
   if (!form.value.description.trim()) {
-    validationError.value = 'Description is required.'
+    validationError.value = 'Add a description so you can recognize this transaction later.'
     return
   }
   if (!form.value.amount || form.value.amount === 0) {
-    validationError.value = 'Amount must be non-zero.'
+    validationError.value = 'Enter an amount other than 0. Use negative for spending and positive for income.'
     return
   }
   if (!form.value.date) {
-    validationError.value = 'Date is required.'
+    validationError.value = 'Choose a date for this transaction.'
     return
   }
   if (!form.value.accountId || form.value.accountId === NO_ACCOUNT_VALUE) {
-    validationError.value = 'Account is required.'
+    validationError.value = 'Choose the account this transaction belongs to.'
     return
   }
 

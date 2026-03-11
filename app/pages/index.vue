@@ -195,11 +195,11 @@ onMounted(async () => {
       />
       <div v-else-if="pulsePending" class="flex flex-col items-center">
         <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 animate-pulse" />
-        <p class="mt-3 text-xs text-gray-400">Loading...</p>
+        <p class="mt-3 text-xs text-gray-400">Calculating your Pulse...</p>
       </div>
       <div v-else class="flex flex-col items-center">
         <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-          <p class="text-gray-400 text-sm text-center px-4">Add a checking account to see your Pulse</p>
+          <p class="text-gray-400 text-sm text-center px-4">Add a checking account in Settings to calculate your Pulse.</p>
         </div>
       </div>
     </div>
@@ -239,7 +239,7 @@ onMounted(async () => {
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Budget Snapshot</h2>
         <NuxtLink to="/budget" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
-          View full budget →
+          Open monthly budget →
         </NuxtLink>
       </div>
 
@@ -265,7 +265,7 @@ onMounted(async () => {
         </div>
       </div>
       <p v-else class="text-sm text-gray-500 dark:text-gray-400">
-        No budgets configured yet.
+        No category budgets yet. Add budgets to start tracking monthly limits.
       </p>
     </div>
 
@@ -319,7 +319,7 @@ onMounted(async () => {
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Debt Snapshot</h2>
         <NuxtLink to="/debt" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
-          View debt command center →
+          Open debt plan →
         </NuxtLink>
       </div>
 
@@ -398,7 +398,7 @@ onMounted(async () => {
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Recent Transactions</h2>
         <NuxtLink to="/transactions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
-          View all
+          View all transactions
         </NuxtLink>
       </div>
 
@@ -438,7 +438,7 @@ onMounted(async () => {
       <div v-else class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-8 text-center">
         <UIcon name="i-heroicons-banknotes" class="w-10 h-10 text-gray-300 dark:text-gray-700 mx-auto mb-2" />
         <p class="text-sm text-gray-500 dark:text-gray-400">No transactions yet</p>
-        <p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Add your first transaction to get started</p>
+        <p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Add your first transaction to start tracking your spending.</p>
       </div>
     </div>
 

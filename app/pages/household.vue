@@ -82,17 +82,17 @@ onMounted(async () => {
     </div>
 
     <UCard v-if="pending">
-      <p class="text-sm text-gray-500">Loading household summary...</p>
+      <p class="text-sm text-gray-500">Loading household overview...</p>
     </UCard>
 
     <UCard v-else-if="!hasPartner">
       <div class="space-y-2">
         <h2 class="text-lg font-semibold">No partner linked yet</h2>
         <p class="text-sm text-gray-500">
-          Invite a partner from Settings to unlock shared accounts, split defaults, and combined household insights.
+          Invite your partner from Settings to share accounts, split expenses, and see a combined Pulse.
         </p>
         <NuxtLink to="/settings" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
-          Go to Household Settings →
+          Open Household Settings →
         </NuxtLink>
       </div>
     </UCard>
@@ -101,7 +101,7 @@ onMounted(async () => {
       <UCard>
         <h2 class="text-lg font-semibold mb-2">Combined Pulse</h2>
         <p class="text-3xl font-bold">{{ formatMoney(summary.combinedPulse) }}</p>
-        <p class="text-sm text-gray-500 mt-1">Together you can safely spend this amount right now.</p>
+        <p class="text-sm text-gray-500 mt-1">Together, this is what you can safely spend right now.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
           <div
             v-for="member in summary.members"
@@ -147,7 +147,7 @@ onMounted(async () => {
         <div v-if="summary.sharedAccounts.length === 0" class="text-sm text-gray-500 space-y-2">
           <p>No shared accounts yet.</p>
           <NuxtLink to="/settings" class="text-primary-600 dark:text-primary-400 hover:underline">
-            Share accounts in Settings →
+            Share accounts from Settings →
           </NuxtLink>
         </div>
         <div v-else class="space-y-2">

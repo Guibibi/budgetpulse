@@ -39,8 +39,8 @@
               >
                 {{ advancedFilterLabel }}
               </UButton>
-              <UButton variant="outline" @click="clearFilters">Clear</UButton>
-              <UButton @click="loadTransactions(1)">Apply</UButton>
+              <UButton variant="outline" @click="clearFilters">Clear filters</UButton>
+              <UButton @click="loadTransactions(1)">Apply filters</UButton>
             </div>
           </div>
 
@@ -71,10 +71,10 @@
               class="tx-pending-toggle"
               @click="showPending = !showPending"
             >
-              {{ showPending ? `Pending shown (${pendingCount})` : `Pending hidden (${pendingCount})` }}
+              {{ showPending ? `Hide pending (${pendingCount})` : `Show pending (${pendingCount})` }}
             </UButton>
 
-            <p class="tx-range-label">Rows {{ displayedTransactions.length }}</p>
+            <p class="tx-range-label">Showing {{ displayedTransactions.length }}</p>
           </div>
 
           <div class="tx-advanced" :data-open="showAdvancedFilters">
@@ -251,7 +251,7 @@
                 </div>
               </template>
             </UTable>
-            <p class="tx-context-hint">Right-click a row for edit and delete.</p>
+            <p class="tx-context-hint">Right-click any row to edit or delete.</p>
           </div>
 
           <div class="space-y-3 lg:hidden">
@@ -338,7 +338,7 @@
             </template>
 
             <div v-else class="rounded-xl border border-dashed border-gray-700 px-4 py-8 text-center text-sm text-gray-400">
-              No transactions match these filters.
+              No transactions match these filters. Try widening the date range or clearing a filter.
             </div>
           </div>
 
@@ -410,7 +410,7 @@
     </UModal>
 
     <!-- Assign Category Modal -->
-    <UModal v-model:open="showCategoryModal" title="Assign Category" class="bp-modal-compact">
+    <UModal v-model:open="showCategoryModal" title="Set Category" class="bp-modal-compact">
       <template #body>
         <UFormField label="Category">
           <USelect
@@ -422,7 +422,7 @@
         <p v-if="categoryError" class="text-red-500 text-sm mt-2">{{ categoryError }}</p>
         <div class="flex justify-end gap-2 mt-4">
           <UButton variant="outline" @click="showCategoryModal = false">Cancel</UButton>
-          <UButton :loading="assigningCategory" @click="assignCategory">Save</UButton>
+          <UButton :loading="assigningCategory" @click="assignCategory">Save Category</UButton>
         </div>
       </template>
     </UModal>
@@ -432,7 +432,7 @@
       <template #body>
         <p class="text-gray-700 dark:text-gray-300">
           Are you sure you want to delete this transaction (<strong>{{ deletingTransaction?.description }}</strong>)?
-          This will reverse the balance change.
+          This will remove it from your account balance and budget totals.
         </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
         <div class="flex justify-end gap-2 mt-4">
@@ -916,7 +916,7 @@ async function updateTransactionSplit(
     await loadTransactions(currentPage.value)
   } catch (error: any) {
     toast.add({
-      title: error?.data?.statusMessage ?? 'Failed to update split',
+      title: error?.data?.statusMessage ?? 'Could not update who pays for this transaction.',
       color: 'error',
     })
   }
@@ -975,7 +975,7 @@ async function handleTransactionSubmit(data: {
     await loadTransactions()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    submitError.value = e?.data?.statusMessage ?? 'An error occurred.'
+    submitError.value = e?.data?.statusMessage ?? 'Could not save this transaction. Check the fields and try again.'
   }
 }
 
@@ -1034,7 +1034,7 @@ async function assignCategory() {
                     })
                     await loadTransactions(currentPage.value)
                   } catch {
-                    toast.add({ title: 'Failed to save rule', color: 'error' })
+                    toast.add({ title: 'Could not save this auto-categorization rule.', color: 'error' })
                   }
                 },
               },
@@ -1053,7 +1053,7 @@ async function assignCategory() {
     await loadTransactions()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    categoryError.value = e?.data?.statusMessage ?? 'An error occurred.'
+    categoryError.value = e?.data?.statusMessage ?? 'Could not update the category. Try again.'
   } finally {
     assigningCategory.value = false
   }
@@ -1075,7 +1075,7 @@ async function deleteTransaction() {
     await loadTransactions()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    deleteError.value = e?.data?.statusMessage ?? 'An error occurred.'
+    deleteError.value = e?.data?.statusMessage ?? 'Could not delete this transaction. Try again.'
   } finally {
     deleting.value = false
   }

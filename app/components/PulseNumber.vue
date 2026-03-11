@@ -78,7 +78,7 @@ function formatMoney(value: number) {
     <!-- Expand hint -->
     <p class="mt-3 text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1">
       <UIcon :name="showBreakdown ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-3 h-3" />
-      {{ showBreakdown ? 'Hide breakdown' : 'See breakdown' }}
+      {{ showBreakdown ? 'Hide details' : 'See details' }}
     </p>
 
     <!-- Breakdown -->
@@ -135,7 +135,7 @@ function formatMoney(value: number) {
             </div>
             <div v-if="budgetStatus && budgetStatus.totalBudgeted > 0" class="flex justify-between items-center px-4 py-3">
               <span class="text-sm text-gray-600 dark:text-gray-400">
-                Budget status
+                Monthly budget status
               </span>
               <span class="text-sm font-semibold text-amber-700 dark:text-amber-400">
                 {{ Math.round(budgetStatus.percentUsed) }}% used

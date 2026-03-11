@@ -26,7 +26,7 @@ const invitation = ref<InvitationDetails | null>(null)
 
 async function loadInvitation() {
   if (!token.value) {
-    errorMessage.value = 'Invite token is missing.'
+    errorMessage.value = 'This invite link is missing required details.'
     loading.value = false
     return
   }
@@ -39,7 +39,7 @@ async function loadInvitation() {
     })
     invitation.value = data.invitation
   } catch (error: any) {
-    errorMessage.value = error?.data?.statusMessage ?? 'Invalid or expired invitation link.'
+    errorMessage.value = error?.data?.statusMessage ?? 'This invitation link is invalid or has expired.'
   } finally {
     loading.value = false
   }
@@ -56,10 +56,10 @@ async function acceptInvitation() {
       body: { token: token.value },
     })
     await fetchMe()
-    toast.add({ title: 'You joined the household', color: 'success' })
+    toast.add({ title: 'You joined the household.', color: 'success' })
     await router.push('/')
   } catch (error: any) {
-    errorMessage.value = error?.data?.statusMessage ?? 'Failed to join household'
+    errorMessage.value = error?.data?.statusMessage ?? 'Could not join this household. Please try again.'
   } finally {
     accepting.value = false
   }
@@ -87,7 +87,7 @@ onMounted(async () => {
       </template>
 
       <div v-if="loading" class="py-6 text-center text-gray-500">
-        Loading invitation...
+        Checking invitation details...
       </div>
 
       <div v-else-if="errorMessage" class="space-y-3">
@@ -101,7 +101,7 @@ onMounted(async () => {
         </p>
 
         <p class="text-xs text-gray-500">
-          Invitation for {{ invitation.email }} · Expires {{ new Date(invitation.expiresAt).toLocaleDateString('en-US') }}
+          Sent to {{ invitation.email }} · Expires {{ new Date(invitation.expiresAt).toLocaleDateString('en-US') }}
         </p>
 
         <UAlert

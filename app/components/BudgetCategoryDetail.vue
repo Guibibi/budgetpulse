@@ -89,7 +89,7 @@ async function fetchDetail() {
     budgetInput.value = String(detail.value.category.budgetAmount)
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    errorMessage.value = e?.data?.statusMessage ?? 'Failed to load category details.'
+    errorMessage.value = e?.data?.statusMessage ?? 'Could not load this category. Try again.'
     detail.value = null
   } finally {
     loading.value = false
@@ -101,7 +101,7 @@ async function saveBudget() {
 
   const nextBudget = Number.parseFloat(budgetInput.value)
   if (!Number.isFinite(nextBudget) || nextBudget < 0) {
-    errorMessage.value = 'Budget must be a valid number greater than or equal to 0.'
+    errorMessage.value = 'Enter a valid budget amount of 0 or more.'
     return
   }
 
@@ -123,7 +123,7 @@ async function saveBudget() {
     emit('budget-updated')
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    errorMessage.value = e?.data?.statusMessage ?? 'Failed to update budget.'
+    errorMessage.value = e?.data?.statusMessage ?? 'Could not update this budget. Try again.'
   } finally {
     savingBudget.value = false
   }
@@ -165,11 +165,11 @@ watch(
       <template v-else-if="detail">
         <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-lg p-4 space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-sm text-gray-500">Budget</span>
+            <span class="text-sm text-gray-500">Monthly budget</span>
             <div v-if="!editingBudget" class="flex items-center gap-2">
               <span class="font-semibold">{{ formatMoney(detail.category.budgetAmount) }}</span>
               <UButton size="xs" variant="outline" @click="editingBudget = true">
-                Edit Budget
+                Edit
               </UButton>
             </div>
             <div v-else class="flex items-center gap-2">
@@ -218,9 +218,9 @@ watch(
         </div>
 
         <div>
-          <h4 class="font-semibold text-sm mb-2">Transactions</h4>
+          <h4 class="font-semibold text-sm mb-2">Transactions This Month</h4>
           <div v-if="detail.transactions.length === 0" class="text-sm text-gray-500">
-            No spending in this category for the selected month.
+            No transactions in this category for the selected month.
           </div>
           <div
             v-else

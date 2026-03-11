@@ -304,7 +304,7 @@ async function loadSubscriptions() {
     }
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    errorMessage.value = e?.data?.statusMessage ?? 'Failed to load subscriptions.'
+    errorMessage.value = e?.data?.statusMessage ?? 'Could not load subscriptions. Try refreshing.'
     subscriptions.value = []
   } finally {
     loading.value = false
@@ -313,12 +313,12 @@ async function loadSubscriptions() {
 
 async function createSubscription() {
   if (!createForm.value.name.trim()) {
-    createError.value = 'Subscription name is required.'
+    createError.value = 'Enter a subscription name.'
     return
   }
 
   if (!Number.isFinite(createForm.value.amount) || createForm.value.amount <= 0) {
-    createError.value = 'Amount must be greater than 0.'
+    createError.value = 'Enter an amount greater than 0.'
     return
   }
 
@@ -345,7 +345,7 @@ async function createSubscription() {
     toast.add({ title: 'Subscription added' })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    createError.value = e?.data?.statusMessage ?? 'Failed to create subscription.'
+    createError.value = e?.data?.statusMessage ?? 'Could not add this subscription. Try again.'
   } finally {
     creating.value = false
   }
@@ -363,12 +363,12 @@ async function saveDetail() {
   if (!selectedSubscriptionId.value) return
 
   if (!detailForm.value.name.trim()) {
-    detailError.value = 'Subscription name is required.'
+    detailError.value = 'Enter a subscription name.'
     return
   }
 
   if (!Number.isFinite(detailForm.value.amount) || detailForm.value.amount <= 0) {
-    detailError.value = 'Amount must be greater than 0.'
+    detailError.value = 'Enter an amount greater than 0.'
     return
   }
 
@@ -391,7 +391,7 @@ async function saveDetail() {
     toast.add({ title: 'Subscription updated' })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    detailError.value = e?.data?.statusMessage ?? 'Failed to update subscription.'
+    detailError.value = e?.data?.statusMessage ?? 'Could not save your changes. Try again.'
   } finally {
     savingDetail.value = false
   }
@@ -400,7 +400,7 @@ async function saveDetail() {
 async function deleteSelectedSubscription() {
   if (!selectedSubscriptionId.value) return
 
-  if (!confirm('Delete this subscription permanently?')) {
+  if (!confirm('Delete this subscription? This cannot be undone.')) {
     return
   }
 
@@ -418,7 +418,7 @@ async function deleteSelectedSubscription() {
     toast.add({ title: 'Subscription deleted' })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    detailError.value = e?.data?.statusMessage ?? 'Failed to delete subscription.'
+    detailError.value = e?.data?.statusMessage ?? 'Could not delete this subscription. Try again.'
   } finally {
     deleting.value = false
   }
@@ -429,7 +429,7 @@ async function toggleFlag(subscription: SubscriptionResponse) {
   try {
     await updateSubscription(subscription.id, { status: nextStatus })
   } catch {
-    toast.add({ title: 'Failed to update status', color: 'error' })
+    toast.add({ title: 'Could not update subscription status.', color: 'error' })
   }
 }
 
@@ -442,7 +442,7 @@ async function toggleCancelled(subscription: SubscriptionResponse) {
       selectedIds.value = selectedIds.value.filter(id => id !== subscription.id)
     }
   } catch {
-    toast.add({ title: 'Failed to update status', color: 'error' })
+    toast.add({ title: 'Could not update subscription status.', color: 'error' })
   }
 }
 
@@ -463,9 +463,9 @@ async function confirmSelectedCancellation() {
 
     clearSelection()
     await loadSubscriptions()
-    toast.add({ title: 'Selected subscriptions cancelled' })
+    toast.add({ title: 'Selected subscriptions marked as cancelled.' })
   } catch {
-    toast.add({ title: 'Failed to cancel one or more subscriptions', color: 'error' })
+    toast.add({ title: 'Could not cancel one or more subscriptions.', color: 'error' })
   } finally {
     cancellingSelected.value = false
   }
@@ -483,7 +483,7 @@ async function scanForSuggestions() {
     dismissedSuggestionKeys.value = []
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
-    detectionError.value = e?.data?.statusMessage ?? 'Failed to scan transactions for subscriptions.'
+    detectionError.value = e?.data?.statusMessage ?? 'Could not scan transactions right now. Try again.'
     detectionSuggestions.value = []
   } finally {
     scanning.value = false
@@ -513,11 +513,11 @@ async function confirmSuggestion(suggestion: DetectionSuggestion) {
 
     dismissSuggestion(suggestion)
     await loadSubscriptions()
-    toast.add({ title: `${suggestion.merchantName} added` })
+    toast.add({ title: `${suggestion.merchantName} subscription added.` })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
     toast.add({
-      title: e?.data?.statusMessage ?? `Failed to add ${suggestion.merchantName}`,
+      title: e?.data?.statusMessage ?? `Could not add ${suggestion.merchantName}.`,
       color: 'error',
     })
   } finally {
@@ -536,7 +536,7 @@ onMounted(() => {
       <div class="space-y-1.5">
         <h1 class="text-2xl font-semibold tracking-tight text-gray-100">Subscriptions</h1>
         <p class="text-sm text-gray-400">
-          Keep recurring charges visible and under control without hunting through transactions.
+          Keep recurring charges visible and easy to manage in one place.
         </p>
       </div>
 
@@ -591,7 +591,7 @@ onMounted(() => {
         <UIcon name="i-heroicons-arrow-path-rounded-square" class="mx-auto h-12 w-12 text-primary-500/70" />
         <h2 class="mt-3 text-lg font-semibold text-gray-100">Track your recurring charges</h2>
         <p class="mt-1 text-sm text-gray-400">
-          Add subscriptions manually or scan your transactions to auto-detect them.
+          Add subscriptions manually or scan synced transactions to detect them automatically.
         </p>
         <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
           <UButton icon="i-heroicons-plus" @click="openCreateModal">Add Subscription</UButton>
@@ -611,7 +611,7 @@ onMounted(() => {
       <section v-else class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold text-gray-100">Active Subscriptions</h2>
-          <p class="text-xs uppercase tracking-[0.12em] text-gray-500">Select cards for cancellation preview</p>
+          <p class="text-xs uppercase tracking-[0.12em] text-gray-500">Select cards to preview savings</p>
         </div>
 
         <div v-if="activeSubscriptions.length === 0" class="rounded-xl border border-gray-700 bg-gray-900/60 p-4 text-sm text-gray-400">
@@ -655,7 +655,7 @@ onMounted(() => {
 
         <div v-if="attentionExpanded" class="mt-4 space-y-3">
           <p v-if="attentionSubscriptions.length === 0" class="text-sm text-gray-400">
-            No flagged or stale subscriptions right now.
+            No subscriptions need attention right now.
           </p>
           <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <SubscriptionCard
@@ -685,7 +685,7 @@ onMounted(() => {
 
         <div v-if="cancelledExpanded" class="mt-4 space-y-3">
           <p class="text-xs text-gray-500">
-            Cancelled subscriptions are watched for zombie charges after sync.
+            We'll watch for any new charges after your next sync.
           </p>
 
           <p v-if="cancelledSubscriptions.length === 0" class="text-sm text-gray-400">
@@ -712,7 +712,7 @@ onMounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-lg font-semibold text-gray-100">Auto-detection</h2>
-            <p class="text-xs text-gray-500">Scan synced transactions to find recurring charges.</p>
+            <p class="text-xs text-gray-500">Scan synced transactions to find likely recurring charges.</p>
           </div>
 
           <UButton
@@ -729,7 +729,7 @@ onMounted(() => {
         <UAlert v-if="detectionError" class="mt-3" color="error" :description="detectionError" />
 
         <p v-if="!scanning && detectionSuggestions.length === 0 && !detectionError" class="mt-3 text-sm text-gray-400">
-          No suggestions yet. Run a scan after syncing accounts.
+          No suggestions yet. Sync your accounts, then run a scan.
         </p>
 
         <div v-if="visibleSuggestions.length > 0" class="mt-4 grid gap-3 md:grid-cols-2">
@@ -742,7 +742,7 @@ onMounted(() => {
               <div>
                 <p class="font-semibold text-gray-100">{{ suggestion.merchantName }}</p>
                 <p class="text-sm text-gray-300">
-                  {{ formatMoney(suggestion.amount) }} {{ suggestion.frequency }} • {{ suggestion.occurrences }} hits
+                  {{ formatMoney(suggestion.amount) }} {{ suggestion.frequency }} • {{ suggestion.occurrences }} matches
                 </p>
                 <p class="text-xs text-gray-500">
                   {{ suggestion.accountName }} • last seen {{ formatDate(suggestion.lastSeen) }}
@@ -763,7 +763,7 @@ onMounted(() => {
                 :loading="isSuggestionConfirming(suggestion)"
                 @click="confirmSuggestion(suggestion)"
               >
-                Add
+                Add subscription
               </UButton>
             </div>
           </article>
@@ -777,8 +777,7 @@ onMounted(() => {
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-amber-100">
-          Cancel {{ selectedActiveSubscriptions.length }} subscription{{ selectedActiveSubscriptions.length === 1 ? '' : 's' }}
-          → Save
+          If you cancel {{ selectedActiveSubscriptions.length }} subscription{{ selectedActiveSubscriptions.length === 1 ? '' : 's' }}, you'll save
           <span class="font-semibold">{{ formatMoney(selectedCancelMonthly) }}/mo</span>
           ({{ formatMoney(selectedCancelAnnual) }}/yr)
         </p>
@@ -788,7 +787,7 @@ onMounted(() => {
             Clear
           </UButton>
           <UButton size="sm" :loading="cancellingSelected" @click="confirmSelectedCancellation">
-            Confirm cancellations
+            Mark as cancelled
           </UButton>
         </div>
       </div>
@@ -798,7 +797,7 @@ onMounted(() => {
       <template #body>
         <form class="space-y-4" @submit.prevent="createSubscription">
           <UFormField label="Name" required>
-            <UInput v-model="createForm.name" placeholder="e.g. Netflix" />
+            <UInput v-model="createForm.name" placeholder="e.g. Netflix or Spotify" />
           </UFormField>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -824,7 +823,7 @@ onMounted(() => {
           </UFormField>
 
           <UFormField label="Notes">
-            <UTextarea v-model="createForm.notes" :rows="3" placeholder="Optional notes" />
+            <UTextarea v-model="createForm.notes" :rows="3" placeholder="Optional: plan, renewal details, or cancellation notes" />
           </UFormField>
 
           <p v-if="createError" class="text-sm text-red-500">{{ createError }}</p>

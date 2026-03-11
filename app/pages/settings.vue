@@ -5,7 +5,7 @@
         <p class="settings-kicker">Control center</p>
         <h1 class="settings-title">Settings</h1>
         <p class="settings-subtitle">
-          Keep your budgeting setup clean and calm. Update accounts, household rules, and sync preferences in one place.
+          Manage accounts, household settings, and bank sync in one place.
         </p>
       </div>
       <dl class="settings-metrics" aria-label="Settings summary">
@@ -39,13 +39,13 @@
           <div>
             <p class="section-kicker">Money sources</p>
             <h2 class="section-title">Accounts</h2>
-            <p class="section-copy">Track every checking, savings, and credit account that powers your budget.</p>
+            <p class="section-copy">Add the checking, savings, and credit accounts your budget depends on.</p>
           </div>
           <UButton icon="i-heroicons-plus" @click="openAddModal">Add Account</UButton>
         </div>
 
         <UCard v-if="accounts.length === 0" class="settings-card">
-          <p class="text-center text-gray-500 py-4">No accounts yet. Add your first account.</p>
+          <p class="text-center text-gray-500 py-4">No accounts yet. Add your first account to get started.</p>
         </UCard>
 
         <div v-else class="settings-table-shell">
@@ -92,7 +92,7 @@
           <div>
             <p class="section-kicker">Shared planning</p>
             <h2 class="section-title">Household</h2>
-            <p class="section-copy">Manage membership, account visibility, and split defaults for your shared plan.</p>
+            <p class="section-copy">Manage members, account visibility, and shared expense defaults.</p>
           </div>
           <UBadge v-if="household" variant="soft" :color="isOwner ? 'primary' : 'neutral'">
             {{ isOwner ? 'Owner' : 'Partner' }}
@@ -147,7 +147,7 @@
               <div class="household-block__header">
                 <h3 class="household-heading">Account Visibility</h3>
                 <div class="household-header-actions">
-                  <p class="household-muted">Control who can see each account.</p>
+                  <p class="household-muted">Choose who can view each account.</p>
                   <UButton
                     size="xs"
                     variant="outline"
@@ -273,7 +273,7 @@
               <div class="household-block__header">
                 <h3 class="household-heading">Split Defaults</h3>
                 <div class="household-header-actions">
-                  <p class="household-muted">Set one global default, then override only what differs.</p>
+                  <p class="household-muted">Set one default split, then override categories only when needed.</p>
                   <UButton
                     size="xs"
                     variant="outline"
@@ -292,7 +292,7 @@
                     <div class="split-row split-row--global">
                       <div class="split-row__label">
                         <p class="split-name">Global Default</p>
-                        <p class="split-note">Used when no category override is set.</p>
+                        <p class="split-note">Used when a category does not have its own split.</p>
                       </div>
                       <div class="split-row__controls">
                         <USelect
@@ -341,7 +341,7 @@
                               v-model="splitOverrideSearch"
                               class="split-overrides__search"
                               icon="i-heroicons-magnifying-glass-20-solid"
-                              placeholder="Filter categories"
+                              placeholder="Search categories"
                             />
                             <UCheckbox v-model="splitOverridesCustomOnly" label="Custom only" />
                             <UBadge variant="soft" color="neutral">{{ customSplitOverrideCount }} custom</UBadge>
@@ -349,7 +349,7 @@
 
                           <div class="split-overrides__list">
                             <div v-if="visibleSplitCategoryOverrides.length === 0" class="split-overrides__empty">
-                              No categories match your filters.
+                              No categories match these filters.
                             </div>
                             <div
                               v-for="override in visibleSplitCategoryOverrides"
@@ -386,7 +386,7 @@
                     </div>
 
                     <div class="flex justify-end">
-                      <UButton :loading="savingSplitDefaults" @click="saveSplitDefaults">Save Split Defaults</UButton>
+                      <UButton :loading="savingSplitDefaults" @click="saveSplitDefaults">Save Split Settings</UButton>
                     </div>
                   </div>
                 </div>
@@ -407,7 +407,7 @@
               You currently have a personal household only.
             </p>
             <p class="text-sm text-gray-500">
-              Invite a partner from this section after creating your first household link.
+              Invite a partner from this section to start shared budgeting.
             </p>
             <UButton size="sm" icon="i-heroicons-arrow-path" @click="fetchHousehold">Refresh</UButton>
           </div>
@@ -427,11 +427,11 @@
             <USelect
               v-model="form.type"
               :items="typeOptions"
-              placeholder="Select type"
+              placeholder="Choose account type"
             />
           </UFormField>
 
-          <UFormField label="Opening Balance ($)">
+          <UFormField label="Current Balance ($)">
             <UInput v-model.number="form.balance" type="number" step="0.01" placeholder="0.00" />
           </UFormField>
 
@@ -471,7 +471,7 @@
           Are you sure you want to delete <strong>{{ deletingAccount?.name }}</strong>? This cannot be undone.
         </p>
         <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          This will also permanently remove transactions and recurring expenses tied to this account, and clear this account from subscriptions.
+          This will also permanently remove transactions and recurring charges tied to this account, and unlink it from subscriptions.
         </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
         <div class="flex justify-end gap-2 mt-4">
@@ -487,14 +487,14 @@
         <div>
           <p class="section-kicker">Connected banks</p>
           <h2 class="section-title">Bank Sync & Account Mapping</h2>
-          <p class="section-copy">Connect your feed, map each account, then run a sync from one workspace.</p>
+          <p class="section-copy">Connect SimpleFIN, map each account, then sync transactions and balances.</p>
         </div>
       </div>
 
       <UCard class="settings-card sync-workspace-card">
         <div v-if="loadingSyncStatus" class="flex items-center gap-2 text-sm text-gray-500 py-1">
           <UIcon name="i-heroicons-arrow-path" class="size-4 animate-spin" />
-          <span>Checking SimpleFIN connection...</span>
+          <span>Checking your SimpleFIN connection...</span>
         </div>
 
         <template v-else>
@@ -547,14 +547,14 @@
             </div>
 
             <p class="text-xs text-gray-500">
-              Map your accounts first, then run sync to pull transactions and refresh balances.
+              Map your accounts first, then run sync to import transactions and refresh balances.
             </p>
 
             <div class="sync-mapping-shell">
               <div class="sync-mapping-header">
                 <div>
                   <h3 class="sync-mapping-title">Account Mapping</h3>
-                  <p class="sync-mapping-copy">Link each imported bank account to its BudgetPulse destination.</p>
+                  <p class="sync-mapping-copy">Link each imported bank account to the matching BudgetPulse account.</p>
                 </div>
                 <UButton
                   size="sm"
@@ -574,7 +574,7 @@
               </div>
 
               <div v-else-if="!hasLoadedSimplefinAccounts" class="sync-mapping-state sync-mapping-state--idle">
-                <p>SimpleFIN accounts are not loaded yet.</p>
+                <p>Your SimpleFIN accounts are not loaded yet.</p>
                 <UButton size="sm" variant="soft" icon="i-heroicons-arrow-path" @click="loadSimplefinAccounts">
                   Load Accounts
                 </UButton>
@@ -585,12 +585,12 @@
               </p>
 
               <p v-else-if="simplefinAccounts.length === 0" class="sync-mapping-state sync-mapping-state--empty">
-                No SimpleFIN accounts found. Try syncing first.
+                No SimpleFIN accounts found yet. Run a sync first.
               </p>
 
               <div v-else class="sync-mapping-list">
                 <div v-if="mappedSimplefinAccounts.length > 0" class="sync-mapping-summary">
-                  <p class="sync-mapping-summary__title">Mapped pairs</p>
+                  <p class="sync-mapping-summary__title">Mapped accounts</p>
                   <div class="sync-mapping-summary__list">
                     <p
                       v-for="mappedAccount in mappedSimplefinAccounts"
@@ -641,7 +641,7 @@
                       :disabled="Boolean(mappingInProgress[sfAccount.id])"
                       @click="mapAccountCreateNew(sfAccount.id)"
                     >
-                      Create New
+                      Create account
                     </UButton>
                   </div>
 
@@ -672,7 +672,7 @@
         <div>
           <p class="section-kicker">Classification</p>
           <h2 class="section-title">Categories</h2>
-          <p class="section-copy">Shape how expenses are grouped so reports stay meaningful.</p>
+          <p class="section-copy">Organize spending so your reports stay clear and useful.</p>
         </div>
         <UButton icon="i-heroicons-plus" size="sm" color="warning" @click="openCategoryEditor()">
           Add Category
@@ -681,9 +681,9 @@
       <p class="text-sm text-gray-500 mb-5">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
 
       <UCard class="settings-card categories-card">
-        <div v-if="categories.length === 0" class="text-sm text-gray-500 text-center py-4">
-          No categories yet.
-        </div>
+          <div v-if="categories.length === 0" class="text-sm text-gray-500 text-center py-4">
+          No categories yet. Add one to start organizing transactions.
+          </div>
 
         <div v-else class="categories-ledger">
           <div class="categories-toolbar">
@@ -799,7 +799,7 @@
               <tbody v-else>
                 <tr>
                   <td colspan="7" class="categories-empty-state">
-                    No categories match your filters.
+                    No categories match these filters.
                   </td>
                 </tr>
               </tbody>
@@ -815,10 +815,10 @@
         <div>
           <p class="section-kicker">Automation</p>
           <h2 class="section-title">Auto-Categorization Rules</h2>
-          <p class="section-copy">Define text patterns that auto-tag transactions during sync.</p>
+          <p class="section-copy">Create keyword rules that automatically categorize synced transactions.</p>
         </div>
       </div>
-      <p class="text-sm text-gray-500 mb-5">Transactions matching these patterns will be automatically categorized during sync.</p>
+      <p class="text-sm text-gray-500 mb-5">When a transaction description matches a rule pattern, it will be categorized automatically during sync.</p>
 
       <UCard class="settings-card">
         <UTable v-if="categorizationRules.length > 0" :data="categorizationRules" :columns="rulesColumns">
@@ -828,13 +828,13 @@
             </UButton>
           </template>
         </UTable>
-        <p v-else class="text-center text-gray-500 py-4 text-sm">No rules yet.</p>
+        <p v-else class="text-center text-gray-500 py-4 text-sm">No rules yet. Add one below.</p>
 
         <!-- Add rule form -->
         <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
           <div class="flex flex-wrap items-end gap-3">
             <UFormField label="Pattern" class="flex-1 min-w-40">
-              <UInput v-model="newRule.pattern" placeholder="e.g. AMAZON" />
+              <UInput v-model="newRule.pattern" placeholder="e.g. STARBUCKS" />
             </UFormField>
             <UFormField label="Category" class="flex-1 min-w-40">
               <USelect
@@ -898,7 +898,7 @@
     <UModal v-model:open="showCategoryDeleteModal" title="Delete Category">
       <template #body>
         <p class="text-gray-700 dark:text-gray-300">
-          Delete <strong>{{ deletingCategoryTarget?.name }}</strong>? This will unassign it from related records.
+          Delete <strong>{{ deletingCategoryTarget?.name }}</strong>? This will remove the category from related transactions and rules.
         </p>
         <p v-if="categoryDeleteError" class="mt-2 text-sm text-red-500">{{ categoryDeleteError }}</p>
         <div class="flex justify-end gap-2 mt-4">
@@ -912,7 +912,7 @@
     <UModal v-model:open="showDisconnectModal" title="Disconnect SimpleFIN">
       <template #body>
         <p class="text-gray-700 dark:text-gray-300">
-          Are you sure you want to disconnect SimpleFIN? Your existing transactions will remain, but automatic sync will stop.
+          Disconnect SimpleFIN? Your existing transactions will stay, but future automatic sync will stop.
         </p>
         <p v-if="disconnectError" class="mt-2 text-red-500 text-sm">{{ disconnectError }}</p>
         <div class="flex justify-end gap-2 mt-4">
@@ -930,7 +930,7 @@
           </UFormField>
           <p v-if="inviteError" class="text-red-500 text-sm">{{ inviteError }}</p>
           <div v-if="latestInviteLink" class="rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2">
-            <p class="text-xs text-gray-500 mb-1">Share this link:</p>
+            <p class="text-xs text-gray-500 mb-1">Share this invite link:</p>
             <div class="flex gap-2">
               <UInput :model-value="latestInviteLink" readonly class="flex-1" />
               <UButton size="sm" variant="outline" @click="copyInviteLink(latestInviteLink)">Copy</UButton>
@@ -938,7 +938,7 @@
           </div>
           <div class="flex justify-end gap-2">
             <UButton variant="outline" @click="showInviteModal = false">Close</UButton>
-            <UButton :loading="inviting" @click="sendInvite">Create Invite</UButton>
+            <UButton :loading="inviting" @click="sendInvite">Send Invite</UButton>
           </div>
         </div>
       </template>
@@ -1148,7 +1148,7 @@ function closeModal() {
 async function submitAccount() {
   formError.value = ''
   if (!form.value.name.trim()) {
-    formError.value = 'Name is required.'
+    formError.value = 'Enter an account name.'
     return
   }
   submitting.value = true
@@ -1181,7 +1181,7 @@ async function submitAccount() {
     showModal.value = false
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    formError.value = e?.data?.statusMessage ?? 'An error occurred.'
+    formError.value = e?.data?.statusMessage ?? 'Could not save this account. Check the fields and try again.'
   } finally {
     submitting.value = false
   }
@@ -1205,7 +1205,7 @@ async function deleteAccount() {
     showDeleteModal.value = false
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    deleteError.value = e?.data?.statusMessage ?? 'An error occurred.'
+    deleteError.value = e?.data?.statusMessage ?? 'Could not delete this account. Try again.'
   } finally {
     deleting.value = false
   }
@@ -1247,9 +1247,9 @@ async function saveHouseholdName() {
   savingHouseholdName.value = true
   try {
     await updateName(householdNameDraft.value.trim())
-    toast.add({ title: 'Household name updated', color: 'success' })
+    toast.add({ title: 'Household name saved.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update household name', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not update the household name.', color: 'error' })
   } finally {
     savingHouseholdName.value = false
   }
@@ -1257,7 +1257,7 @@ async function saveHouseholdName() {
 
 async function sendInvite() {
   if (!inviteEmail.value.trim()) {
-    inviteError.value = 'Email is required.'
+    inviteError.value = 'Enter an email address to send the invite.'
     return
   }
   inviting.value = true
@@ -1265,9 +1265,9 @@ async function sendInvite() {
   try {
     const invite = await invitePartner(inviteEmail.value.trim())
     latestInviteLink.value = invite.inviteUrl
-    toast.add({ title: 'Invitation created', color: 'success' })
+    toast.add({ title: 'Invite created.', color: 'success' })
   } catch (error: any) {
-    inviteError.value = error?.data?.statusMessage ?? 'Failed to create invitation'
+    inviteError.value = error?.data?.statusMessage ?? 'Could not create this invite. Try again.'
   } finally {
     inviting.value = false
   }
@@ -1276,18 +1276,18 @@ async function sendInvite() {
 async function revokeHouseholdInvitation(id: string) {
   try {
     await revokeInvitation(id)
-    toast.add({ title: 'Invitation revoked', color: 'success' })
+    toast.add({ title: 'Invite revoked.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to revoke invitation', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not revoke this invite.', color: 'error' })
   }
 }
 
 async function removeMemberFromHousehold(memberId: string) {
   try {
     await removeMember(memberId)
-    toast.add({ title: 'Member removed', color: 'success' })
+    toast.add({ title: 'Member removed from household.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to remove member', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not remove this member.', color: 'error' })
   }
 }
 
@@ -1296,9 +1296,9 @@ async function leaveCurrentHousehold() {
   try {
     await leaveHousehold()
     await loadAccounts()
-    toast.add({ title: 'You left the household', color: 'success' })
+    toast.add({ title: 'You left the household.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to leave household', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not leave the household.', color: 'error' })
   } finally {
     leavingHousehold.value = false
   }
@@ -1323,9 +1323,9 @@ async function onAccountVisibilityChange(accountId: string, value: unknown) {
         ...updated,
       }
     }
-    toast.add({ title: 'Account visibility updated', color: 'success' })
+    toast.add({ title: 'Account visibility saved.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update account visibility', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not update account visibility.', color: 'error' })
   }
 }
 
@@ -1348,9 +1348,9 @@ async function saveSplitDefaults() {
       })),
     })
     syncHouseholdDrafts()
-    toast.add({ title: 'Split defaults updated', color: 'success' })
+    toast.add({ title: 'Split settings saved.', color: 'success' })
   } catch (error: any) {
-    toast.add({ title: error?.data?.statusMessage ?? 'Failed to update split defaults', color: 'error' })
+    toast.add({ title: error?.data?.statusMessage ?? 'Could not save split settings.', color: 'error' })
   } finally {
     savingSplitDefaults.value = false
   }
@@ -1360,9 +1360,9 @@ async function copyInviteLink(path: string) {
   try {
     const inviteUrl = `${window.location.origin}${path}`
     await navigator.clipboard.writeText(inviteUrl)
-    toast.add({ title: 'Invite link copied', color: 'success' })
+    toast.add({ title: 'Invite link copied.', color: 'success' })
   } catch {
-    toast.add({ title: 'Unable to copy invite link', color: 'error' })
+    toast.add({ title: 'Could not copy the invite link.', color: 'error' })
   }
 }
 
@@ -1509,7 +1509,7 @@ async function loadSimplefinAccounts() {
     persistSimplefinAccountsCache()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    simplefinAccountsError.value = e?.data?.statusMessage ?? 'Failed to load SimpleFIN accounts.'
+    simplefinAccountsError.value = e?.data?.statusMessage ?? 'Could not load SimpleFIN accounts. Try again.'
     simplefinAccounts.value = []
     hasLoadedSimplefinAccounts.value = true
   } finally {
@@ -1531,10 +1531,10 @@ async function claimToken() {
     simplefinAccounts.value = []
     hasLoadedSimplefinAccounts.value = false
     simplefinAccountsError.value = ''
-    toast.add({ title: 'Connected to SimpleFIN', color: 'success' })
+    toast.add({ title: 'Connected to SimpleFIN.', color: 'success' })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    claimError.value = e?.data?.statusMessage ?? 'Failed to connect. Check your token and try again.'
+    claimError.value = e?.data?.statusMessage ?? 'Could not connect. Check your setup token and try again.'
   } finally {
     claiming.value = false
   }
@@ -1547,12 +1547,12 @@ async function syncNow() {
     await Promise.all([loadSyncStatus(), loadAccounts()])
     refreshSimplefinBalancesFromMappedAccounts()
     toast.add({
-      title: `Synced ${result.synced} transactions, updated ${result.updated}`,
+      title: `Sync complete: ${result.synced} new transactions, ${result.updated} updated.`,
       color: 'success',
     })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    toast.add({ title: e?.data?.statusMessage ?? 'Sync failed', color: 'error' })
+    toast.add({ title: e?.data?.statusMessage ?? 'Sync failed. Please try again.', color: 'error' })
   } finally {
     syncing.value = false
   }
@@ -1574,10 +1574,10 @@ async function disconnect() {
     simplefinAccountsError.value = ''
     clearSimplefinAccountsCache()
     await loadSyncStatus()
-    toast.add({ title: 'Disconnected from SimpleFIN', color: 'neutral' })
+    toast.add({ title: 'Disconnected from SimpleFIN.', color: 'neutral' })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    disconnectError.value = e?.data?.statusMessage ?? 'Failed to disconnect.'
+    disconnectError.value = e?.data?.statusMessage ?? 'Could not disconnect from SimpleFIN. Try again.'
   } finally {
     disconnecting.value = false
   }
@@ -1736,13 +1736,13 @@ async function mapAccount(simplefinAccountId: string) {
     if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
     } else if (result.syncTriggered) {
-      toast.add({ title: 'Account mapped and synced', color: 'success' })
+      toast.add({ title: 'Account mapped and synced.', color: 'success' })
     } else {
-      toast.add({ title: 'Account mapped. Run Sync Now when you finish mapping.', color: 'success' })
+      toast.add({ title: 'Account mapped. Run Sync Now after you finish mapping.', color: 'success' })
     }
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    toast.add({ title: e?.data?.statusMessage ?? 'Mapping failed', color: 'error' })
+    toast.add({ title: e?.data?.statusMessage ?? 'Could not map this account.', color: 'error' })
   } finally {
     setMappingInProgress(simplefinAccountId, false)
   }
@@ -1767,13 +1767,13 @@ async function mapAccountCreateNew(simplefinAccountId: string) {
     if (result.syncTriggered && result.syncError) {
       toast.add({ title: `Mapped, but sync failed: ${result.syncError}`, color: 'warning' })
     } else if (result.syncTriggered) {
-      toast.add({ title: 'Account created, mapped, and synced', color: 'success' })
+      toast.add({ title: 'Account created, mapped, and synced.', color: 'success' })
     } else {
-      toast.add({ title: 'Account created and mapped. Run Sync Now when you finish mapping.', color: 'success' })
+      toast.add({ title: 'Account created and mapped. Run Sync Now after you finish mapping.', color: 'success' })
     }
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    toast.add({ title: e?.data?.statusMessage ?? 'Failed to create and map account', color: 'error' })
+    toast.add({ title: e?.data?.statusMessage ?? 'Could not create and map this account.', color: 'error' })
   } finally {
     setMappingInProgress(simplefinAccountId, false)
   }
@@ -1798,7 +1798,7 @@ async function unmapAccount(sfAccount: SimplefinAccount) {
     markSimplefinAccountUnmapped(result.simplefinAccountId ?? sfAccount.id)
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    toast.add({ title: e?.data?.statusMessage ?? 'Unmap failed', color: 'error' })
+    toast.add({ title: e?.data?.statusMessage ?? 'Could not unmap this account.', color: 'error' })
   }
 }
 
@@ -2054,7 +2054,7 @@ function openCategoryDelete(category: Category) {
 
 async function saveCategory() {
   if (!categoryForm.value.name.trim()) {
-    categoryFormError.value = 'Category name is required.'
+    categoryFormError.value = 'Enter a category name.'
     return
   }
 
@@ -2063,7 +2063,7 @@ async function saveCategory() {
     && (!editingCategory.value || !editingCategory.value.isHousehold)
 
   if (!canCreateSharedCategory.value && makingShared) {
-    categoryFormError.value = 'Only household owners can create shared categories.'
+    categoryFormError.value = 'Only the household owner can create shared categories.'
     return
   }
 
@@ -2100,10 +2100,10 @@ async function saveCategory() {
     showCategoryModal.value = false
     await Promise.all([loadCategories(), loadCategorizationRules()])
     syncHouseholdDrafts()
-    toast.add({ title: editingCategoryId.value ? 'Category updated' : 'Category created', color: 'success' })
+    toast.add({ title: editingCategoryId.value ? 'Category updated.' : 'Category created.', color: 'success' })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    categoryFormError.value = e?.data?.statusMessage ?? 'Failed to save category.'
+    categoryFormError.value = e?.data?.statusMessage ?? 'Could not save this category. Try again.'
   } finally {
     savingCategory.value = false
   }
@@ -2119,10 +2119,10 @@ async function deleteCategory() {
     showCategoryDeleteModal.value = false
     await Promise.all([loadCategories(), loadCategorizationRules()])
     syncHouseholdDrafts()
-    toast.add({ title: 'Category deleted', color: 'success' })
+    toast.add({ title: 'Category deleted.', color: 'success' })
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    categoryDeleteError.value = e?.data?.statusMessage ?? 'Failed to delete category.'
+    categoryDeleteError.value = e?.data?.statusMessage ?? 'Could not delete this category. Try again.'
   } finally {
     deletingCategory.value = false
   }
@@ -2130,7 +2130,7 @@ async function deleteCategory() {
 
 async function addRule() {
   if (!newRule.value.pattern.trim() || !newRule.value.categoryId) {
-    ruleError.value = 'Pattern and category are required.'
+    ruleError.value = 'Enter a pattern and choose a category.'
     return
   }
   addingRule.value = true
@@ -2144,7 +2144,7 @@ async function addRule() {
     await loadCategorizationRules()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    ruleError.value = e?.data?.statusMessage ?? 'Failed to add rule.'
+    ruleError.value = e?.data?.statusMessage ?? 'Could not save this rule. Try again.'
   } finally {
     addingRule.value = false
   }
@@ -2156,7 +2156,7 @@ async function deleteRule(id: string) {
     await loadCategorizationRules()
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    toast.add({ title: e?.data?.statusMessage ?? 'Failed to delete rule', color: 'error' })
+    toast.add({ title: e?.data?.statusMessage ?? 'Could not delete this rule.', color: 'error' })
   }
 }
 
