@@ -281,7 +281,7 @@ onMounted(() => {
 
 <template>
   <div class="bp-page-shell bp-page-shell--wide space-y-6">
-    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+    <BpPanelSection>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <UButton
@@ -308,28 +308,20 @@ onMounted(() => {
       </div>
 
       <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Budgeted</p>
-          <p class="bp-metric-value text-gray-100">{{ formatMoney(summary?.totalBudgeted ?? 0) }}</p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Spent</p>
-          <p class="bp-metric-value text-amber-300">{{ formatMoney(summary?.totalSpent ?? 0) }}</p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Remaining</p>
-          <p class="bp-metric-value" :class="totalRemaining >= 0 ? 'text-emerald-300' : 'text-rose-300'">
-            {{ formatMoney(totalRemaining) }}
-          </p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Over Budget</p>
-          <p class="bp-metric-value" :class="overBudgetCount > 0 ? 'text-rose-300' : 'text-emerald-300'">
-            {{ overBudgetCount }} / {{ budgetedCategoryCount }}
-          </p>
-        </div>
+        <BpMetricChip label="Budgeted" value-class="text-gray-100">
+          {{ formatMoney(summary?.totalBudgeted ?? 0) }}
+        </BpMetricChip>
+        <BpMetricChip label="Spent" value-class="text-amber-300">
+          {{ formatMoney(summary?.totalSpent ?? 0) }}
+        </BpMetricChip>
+        <BpMetricChip label="Remaining" :value-class="totalRemaining >= 0 ? 'text-emerald-300' : 'text-rose-300'">
+          {{ formatMoney(totalRemaining) }}
+        </BpMetricChip>
+        <BpMetricChip label="Over Budget" :value-class="overBudgetCount > 0 ? 'text-rose-300' : 'text-emerald-300'">
+          {{ overBudgetCount }} / {{ budgetedCategoryCount }}
+        </BpMetricChip>
       </div>
-    </section>
+    </BpPanelSection>
 
     <UAlert v-if="summaryError" color="error" :description="summaryError" />
 
@@ -377,7 +369,7 @@ onMounted(() => {
       </UButton>
     </div>
 
-    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+    <BpPanelSection>
       <h2 class="mb-3 text-lg font-semibold text-gray-100">Essential</h2>
       <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-400">No essential categories have a budget yet.</div>
       <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -409,9 +401,9 @@ onMounted(() => {
           </p>
         </button>
       </div>
-    </section>
+    </BpPanelSection>
 
-    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+    <BpPanelSection>
       <h2 class="mb-3 text-lg font-semibold text-gray-100">Discretionary</h2>
       <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-400">No discretionary categories have a budget yet.</div>
       <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -443,9 +435,9 @@ onMounted(() => {
           </p>
         </button>
       </div>
-    </section>
+    </BpPanelSection>
 
-    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+    <BpPanelSection>
       <button
         type="button"
         class="flex w-full items-center justify-between rounded-lg border border-dashed border-gray-700 p-3"
@@ -473,7 +465,7 @@ onMounted(() => {
           <span class="text-sm font-semibold text-rose-300">{{ formatMoney(category.spent) }}</span>
         </div>
       </div>
-    </section>
+    </BpPanelSection>
 
     <UCard class="bp-surface-panel bp-accent-rail">
       <div class="flex items-center justify-between mb-2">

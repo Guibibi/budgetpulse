@@ -97,25 +97,63 @@ interface HouseholdSummaryResponse {
   }
 }
 
+const currentMonth = new Date().toISOString().slice(0, 7)
 const { data: pulseData, pending: pulsePending, refresh: refreshPulse } = useFetch<PulseData>('/api/pulse')
-const { data: txData, pending: txPending } = useFetch<{ transactions: Transaction[] }>('/api/transactions?limit=5')
-const { data: budgetSummary, pending: budgetPending } = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
-  params: { month: new Date().toISOString().slice(0, 7) },
+const {
+  data: txData,
+  pending: txPending,
+  refresh: refreshTransactions,
+} = useFetch<{ transactions: Transaction[] }>('/api/transactions', {
+  params: { limit: 5 },
 })
-const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary>('/api/debt/overview')
-const { data: savingsSummary, pending: savingsPending } = useFetch<SavingsSummaryResponse>('/api/savings/summary')
-const { data: subscriptionsSummary, pending: subscriptionsPending } = useFetch<SubscriptionSummaryResponse>('/api/subscriptions/summary')
+const {
+  data: budgetSummary,
+  pending: budgetPending,
+  execute: loadBudgetSummary,
+} = useFetch<BudgetSummaryResponse>('/api/budgets/summary', {
+  params: { month: currentMonth },
+  immediate: false,
+  server: false,
+})
+const {
+  data: debtSummary,
+  pending: debtPending,
+  execute: loadDebtSummary,
+} = useFetch<DebtOverviewSummary>('/api/debt/overview', {
+  immediate: false,
+  server: false,
+})
+const {
+  data: savingsSummary,
+  pending: savingsPending,
+  execute: loadSavingsSummary,
+} = useFetch<SavingsSummaryResponse>('/api/savings/summary', {
+  immediate: false,
+  server: false,
+})
+const {
+  data: subscriptionsSummary,
+  pending: subscriptionsPending,
+  execute: loadSubscriptionsSummary,
+} = useFetch<SubscriptionSummaryResponse>('/api/subscriptions/summary', {
+  immediate: false,
+  server: false,
+})
 const { hasPartner, fetchHousehold } = useHousehold()
 const impulseCheck = useImpulse()
 const {
   data: householdSummary,
   pending: householdPending,
-  refresh: refreshHouseholdSummary,
-} = useFetch<HouseholdSummaryResponse>('/api/household/summary', { immediate: false })
+  execute: loadHouseholdSummary,
+} = useFetch<HouseholdSummaryResponse>('/api/household/summary', {
+  immediate: false,
+  server: false,
+})
 
 const LazyTransactionForm = defineAsyncComponent(() => import('~/components/TransactionForm.vue'))
 const showAddModal = ref(false)
 const transactionFormLoading = ref(false)
+const secondarySnapshotsLoading = ref(true)
 const {
   data: accountsData,
   execute: loadAccounts,
@@ -149,16 +187,29 @@ async function handleAddTransaction(form: {
 }) {
   await $fetch('/api/transactions', { method: 'POST', body: form })
   showAddModal.value = false
-  await refreshPulse()
-  await refreshNuxtData('/api/transactions')
+  await Promise.all([refreshPulse(), refreshTransactions()])
 }
 
+const moneyFormatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const dateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+
 function formatMoney(value: number) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
+  return moneyFormatter.format(value)
 }
 
 function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return dateFormatter.format(new Date(dateStr))
+}
+
+async function loadSecondarySnapshots() {
+  secondarySnapshotsLoading.value = true
+  await Promise.allSettled([
+    loadBudgetSummary(),
+    loadDebtSummary(),
+    loadSavingsSummary(),
+    loadSubscriptionsSummary(),
+  ])
+  secondarySnapshotsLoading.value = false
 }
 
 const categoriesNearLimit = computed(() =>
@@ -168,10 +219,15 @@ const categoriesNearLimit = computed(() =>
     .slice(0, 3),
 )
 
-const showDebtSnapshot = computed(() => (debtSummary.value?.totalDebt ?? 0) > 0)
-const showSavingsSnapshot = computed(() => (savingsSummary.value?.activeBuckets ?? 0) > 0)
+const showDebtSnapshot = computed(() =>
+  secondarySnapshotsLoading.value || (debtSummary.value?.totalDebt ?? 0) > 0,
+)
+const showSavingsSnapshot = computed(() =>
+  secondarySnapshotsLoading.value || (savingsSummary.value?.activeBuckets ?? 0) > 0,
+)
 const showSubscriptionsSnapshot = computed(() =>
-  (subscriptionsSummary.value?.activeCount ?? 0) > 0
+  secondarySnapshotsLoading.value
+  || (subscriptionsSummary.value?.activeCount ?? 0) > 0
   || (subscriptionsSummary.value?.unconfirmedCount ?? 0) > 0,
 )
 const subscriptionsAttentionCount = computed(() =>
@@ -204,10 +260,12 @@ const householdCoverageText = computed(() => {
 })
 
 onMounted(async () => {
+  const snapshotsTask = loadSecondarySnapshots()
   await fetchHousehold()
   if (hasPartner.value) {
-    await refreshHouseholdSummary()
+    await loadHouseholdSummary()
   }
+  await snapshotsTask
 })
 </script>
 
@@ -282,7 +340,7 @@ onMounted(async () => {
         </NuxtLink>
       </div>
 
-      <div v-if="budgetPending" class="space-y-2">
+      <div v-if="secondarySnapshotsLoading || budgetPending" class="space-y-2">
         <div v-for="i in 3" :key="i" class="h-10 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
       <div
@@ -321,7 +379,7 @@ onMounted(async () => {
         </NuxtLink>
       </div>
 
-      <div v-if="savingsPending" class="space-y-2">
+      <div v-if="secondarySnapshotsLoading || savingsPending" class="space-y-2">
         <div v-for="i in 3" :key="i" class="h-10 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
       <div v-else-if="savingsSummary" class="space-y-3">
@@ -364,7 +422,7 @@ onMounted(async () => {
         </NuxtLink>
       </div>
 
-      <div v-if="debtPending" class="space-y-2">
+      <div v-if="secondarySnapshotsLoading || debtPending" class="space-y-2">
         <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
       <div v-else-if="debtSummary" class="space-y-3">
@@ -396,7 +454,7 @@ onMounted(async () => {
         </NuxtLink>
       </div>
 
-      <div v-if="subscriptionsPending" class="space-y-2">
+      <div v-if="secondarySnapshotsLoading || subscriptionsPending" class="space-y-2">
         <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
       <div v-else-if="subscriptionsSummary" class="space-y-3">

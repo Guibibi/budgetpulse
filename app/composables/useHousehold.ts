@@ -49,36 +49,74 @@ const members = ref<HouseholdMemberResponse[]>([])
 const splitDefaults = ref<SplitDefault[]>([])
 const invitations = ref<Invitation[]>([])
 const pending = ref(false)
+const householdCachedForUserId = ref<string | null>(null)
+const lastFetchedAt = ref(0)
+
+const HOUSEHOLD_CACHE_TTL_MS = 30_000
+
+let fetchHouseholdPromise: Promise<void> | null = null
 
 export function useHousehold() {
   const toast = useToast()
   const { user } = useAuth()
 
-  async function fetchHousehold() {
-    pending.value = true
-    try {
-      const data = await $fetch<{
-        household: HouseholdResponse | null
-        splitDefaults: SplitDefault[]
-      }>('/api/household')
-
-      household.value = data.household
-      members.value = data.household?.members ?? []
-      splitDefaults.value = data.splitDefaults ?? []
-
-      if (isOwner.value) {
-        await fetchInvitations()
-      } else {
-        invitations.value = []
-      }
-    } catch (error: any) {
-      toast.add({
-        title: error?.data?.statusMessage ?? 'Failed to load household',
-        color: 'error',
-      })
-    } finally {
-      pending.value = false
+  async function fetchHousehold(options: { force?: boolean } = {}) {
+    const activeUserId = user.value?.id ?? null
+    if (!activeUserId) {
+      household.value = null
+      members.value = []
+      splitDefaults.value = []
+      invitations.value = []
+      householdCachedForUserId.value = null
+      lastFetchedAt.value = 0
+      return
     }
+
+    const { force = false } = options
+    const cacheIsFresh = Date.now() - lastFetchedAt.value < HOUSEHOLD_CACHE_TTL_MS
+    const isCurrentUserCache = householdCachedForUserId.value === activeUserId
+
+    if (!force && isCurrentUserCache && cacheIsFresh) {
+      return
+    }
+
+    if (fetchHouseholdPromise) {
+      return fetchHouseholdPromise
+    }
+
+    fetchHouseholdPromise = (async () => {
+      pending.value = true
+      try {
+        const data = await $fetch<{
+          household: HouseholdResponse | null
+          splitDefaults: SplitDefault[]
+        }>('/api/household')
+
+        household.value = data.household
+        members.value = data.household?.members ?? []
+        splitDefaults.value = data.splitDefaults ?? []
+
+        householdCachedForUserId.value = activeUserId
+        lastFetchedAt.value = Date.now()
+
+        if (isOwner.value) {
+          await fetchInvitations()
+        } else {
+          invitations.value = []
+        }
+      } catch (error: any) {
+        toast.add({
+          title: error?.data?.statusMessage ?? 'Failed to load household',
+          color: 'error',
+        })
+      } finally {
+        pending.value = false
+      }
+    })().finally(() => {
+      fetchHouseholdPromise = null
+    })
+
+    return fetchHouseholdPromise
   }
 
   async function fetchInvitations() {

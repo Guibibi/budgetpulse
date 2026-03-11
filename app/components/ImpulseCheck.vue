@@ -150,16 +150,16 @@ watch(
               </div>
 
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div class="bp-metric-chip !py-2">
-                  <p class="bp-metric-label">Pulse Before</p>
-                  <p class="bp-metric-value text-gray-100">{{ formatMoney(result.pulseNow) }}</p>
-                </div>
-                <div class="bp-metric-chip !py-2">
-                  <p class="bp-metric-label">Pulse After</p>
-                  <p class="bp-metric-value" :class="result.pulseAfter >= 0 ? 'text-emerald-300' : 'text-red-300'">
-                    {{ formatMoney(result.pulseAfter) }}
-                  </p>
-                </div>
+                <BpMetricChip label="Pulse Before" value-class="text-gray-100" compact>
+                  {{ formatMoney(result.pulseNow) }}
+                </BpMetricChip>
+                <BpMetricChip
+                  label="Pulse After"
+                  compact
+                  :value-class="result.pulseAfter >= 0 ? 'text-emerald-300' : 'text-red-300'"
+                >
+                  {{ formatMoney(result.pulseAfter) }}
+                </BpMetricChip>
               </div>
 
               <div v-if="result.details.budgetCategoryName" class="space-y-2">

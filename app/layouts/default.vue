@@ -3,6 +3,7 @@ const { user, logout } = useAuth()
 const { hasPartner, fetchHousehold } = useHousehold()
 const route = useRoute()
 const impulseCheck = useImpulse()
+const LazyImpulseCheck = defineAsyncComponent(() => import('~/components/ImpulseCheck.vue'))
 
 interface NavItem {
   label: string
@@ -226,7 +227,7 @@ onMounted(async () => {
       </div>
     </transition>
 
-    <ImpulseCheck />
+    <LazyImpulseCheck v-if="impulseCheck.open" />
   </div>
 </template>
 

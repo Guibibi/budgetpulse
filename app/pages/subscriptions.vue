@@ -684,26 +684,22 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+    <BpPanelSection>
       <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Monthly Spend</p>
-          <p class="bp-metric-value text-gray-100">{{ formatMoney(totalMonthly) }}</p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Annual Spend</p>
-          <p class="bp-metric-value text-gray-100">{{ formatMoney(totalAnnual) }}</p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Active</p>
-          <p class="bp-metric-value text-emerald-300">{{ activeSubscriptions.length }}</p>
-        </div>
-        <div class="bp-metric-chip">
-          <p class="bp-metric-label">Needs Attention</p>
-          <p class="bp-metric-value text-amber-300">{{ attentionCount }}</p>
-        </div>
+        <BpMetricChip label="Monthly Spend" value-class="text-gray-100">
+          {{ formatMoney(totalMonthly) }}
+        </BpMetricChip>
+        <BpMetricChip label="Annual Spend" value-class="text-gray-100">
+          {{ formatMoney(totalAnnual) }}
+        </BpMetricChip>
+        <BpMetricChip label="Active" value-class="text-emerald-300">
+          {{ activeSubscriptions.length }}
+        </BpMetricChip>
+        <BpMetricChip label="Needs Attention" value-class="text-amber-300">
+          {{ attentionCount }}
+        </BpMetricChip>
       </div>
-    </section>
+    </BpPanelSection>
 
     <section
       v-if="unconfirmedLoading || unconfirmedError || unconfirmedPatterns.length > 0"
@@ -795,7 +791,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <section v-else class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <BpPanelSection v-else>
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold text-gray-100">Active Subscriptions</h2>
           <p class="text-xs uppercase tracking-[0.12em] text-gray-500">Select cards to preview savings</p>
@@ -825,9 +821,9 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-      </section>
+      </BpPanelSection>
 
-      <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <BpPanelSection>
         <button
           class="w-full flex items-center justify-between"
           type="button"
@@ -855,9 +851,9 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-      </section>
+      </BpPanelSection>
 
-      <section class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+      <BpPanelSection>
         <button
           class="w-full flex items-center justify-between"
           type="button"
@@ -890,11 +886,11 @@ onBeforeUnmount(() => {
             />
           </div>
         </div>
-      </section>
+      </BpPanelSection>
 
-      <section
+      <BpPanelSection
         v-if="hasSyncConnection"
-        class="bp-surface-panel bp-accent-rail p-4 sm:p-5"
+        as="section"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -955,7 +951,7 @@ onBeforeUnmount(() => {
             </div>
           </article>
         </div>
-      </section>
+      </BpPanelSection>
     </template>
 
     <div

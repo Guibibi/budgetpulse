@@ -13,6 +13,7 @@ Last updated: 2026-03-10
 - **Phase 5**: Complete — savings buckets, allocation flow, progress tracking, milestone celebrations, dashboard integration
 - **Phase 6**: Complete — subscription tracker, auto-detection, dashboard, annual cost view, zombie detection
 - **Phase 7**: Complete — household/partner budgeting, invite flow, shared accounts, expense split rules, combined Pulse, household dashboard
+- **Phase 8**: Complete — impulse check (verdict engine, modal UI, dashboard/nav integration), recurring detection polish (extracted detection util, unconfirmed patterns panel, dismiss flow, mark-as-recurring on transactions, dashboard nudge), dismissed patterns table
 
 ## Remaining MVP Roadmap
 
@@ -24,13 +25,13 @@ Last updated: 2026-03-10
 
 ---
 
-# Phase 8 — Impulse Check & Recurring Detection Polish
+# Phase 9 — Monthly Debrief, Polish Pass & Docker Finalization
 
-Last updated: 2026-03-10
+Last updated: 2026-03-11
 
-**Goal:** Give the user a quick "should I buy this?" reality check grounded in their actual financial picture, and clean up the recurring transaction detection experience so patterns feel reliable and manageable.
+**Goal:** Give the user a monthly "how did I do?" moment that surfaces insights without requiring them to dig through pages, harden the app with error handling and loading consistency, and ship a Docker image so the app runs anywhere with one command.
 
-The impulse check is not a lecture. It's a calm, warm response — like a financially savvy friend who knows your situation and gives you the honest picture without judgment.
+The monthly debrief is not a report card. It's a warm retrospective — celebrating wins, gently flagging drift, and helping the user feel in control heading into the next month.
 
 ---
 
@@ -43,752 +44,777 @@ The impulse check is not a lecture. It's a calm, warm response — like a financ
 - **Phase 5**: Complete — savings buckets, allocation flow, progress tracking, milestone celebrations, dashboard integration
 - **Phase 6**: Complete — subscription tracker, auto-detection, dashboard, annual cost view, zombie detection
 - **Phase 7**: Complete — household/partner budgeting, invite flow, shared accounts, expense split rules, combined Pulse, household dashboard
+- **Phase 8**: Complete — impulse check (verdict engine, modal UI, dashboard/nav integration), recurring detection polish (extracted detection util, unconfirmed patterns panel, dismiss flow, mark-as-recurring on transactions, dashboard nudge), dismissed patterns table
 
 ---
 
 ## What Already Exists (Build-On Points)
 
-### Pulse Calculation (`server/api/pulse.get.ts` — 185 lines)
+### Data Sources Available for Monthly Debrief
 
-The Pulse is calculated as a single endpoint handler — **not yet extracted** into a shared util. Phase 8 must extract this logic.
+All financial data needed for a month-in-review is already queryable:
 
-**Current formula:**
-```
-Pulse = checkingBalance - upcomingBills - minDebtPayments - savingsContributions - pendingTransactions
-```
-
-**Data components fetched:**
-1. Checking balance (cents) — all accessible accounts (personal + shared household, non-private)
-2. Upcoming bills (next 14 days) — sums `recurringExpenses` where `nextDue` in range
-3. Min debt payments — credit cards with balance > 0; min = max(2% of balance, $10)
-4. Savings contributions — active `savingsBuckets` monthly amounts
-5. Pending transactions — negative amounts flagged `isPending`
-6. Budget status — this month's spending vs. all category budgets (separate `budgetStatus` object)
-
-**Returns:** `{ pulse, isHousehold, breakdown: { ... }, budgetStatus: { ... } }`
-
-### Recurring Detection (`server/api/subscriptions/detect.post.ts`)
-
-Detection algorithm scans 430 days of negative transactions:
-1. Groups by `normalizedMerchantName::accountId`
-2. Checks amount consistency (60%+ within ±10% of average)
-3. Checks interval regularity (60%+ match weekly/monthly/yearly windows)
-4. Scores confidence by frequency + sample count
-5. Excludes already-tracked subscriptions
-
-**Key utilities in `server/utils/subscriptions.ts` (311 lines):**
-- `normalizeMerchantName(value)` — strips noise (REF, PURCHASE, CARD, POS, etc.)
-- `namesLikelyMatch(left, right)` — case-insensitive normalized comparison
-- `isStale(lastSeen, frequency)` — true if elapsed > 2× billing cycle
-- `serializeSubscription(sub)` — DB row → API response (cents→dollars)
-- `calculateAnnualCost(amountCents, frequency)` — multiplier by frequency
-- `reconcileStaleSubscriptionStatuses(db, userId)` — batch status updates
-- `checkForZombieCharges(db, userId, newTransactions)` — cancelled sub charge detection
-- `updateSubscriptionLastSeen(db, userId, newTransactions)` — match + auto-resurrect
-
-### Subscription API Endpoints
-
-| Endpoint | File | Purpose |
+| Data | Source | Key Fields |
 |---|---|---|
-| `GET /api/subscriptions` | `index.get.ts` | List all with status filter, reconcile stale |
-| `POST /api/subscriptions` | `index.post.ts` | Create manual subscription |
-| `POST /api/subscriptions/confirm` | `confirm.post.ts` | Confirm auto-detected suggestion |
-| `POST /api/subscriptions/detect` | `detect.post.ts` | Scan for recurring patterns |
-| `GET /api/subscriptions/summary` | `summary.get.ts` | Dashboard snapshot: counts + top 5 |
-| `PUT /api/subscriptions/[id]` | `[id].put.ts` | Update subscription |
-| `DELETE /api/subscriptions/[id]` | `[id].delete.ts` | Delete subscription |
+| Budget vs. actual | `GET /api/budgets/summary?month=YYYY-MM` | Per-category: budgetAmount, spent, remaining, percentUsed, transactionCount |
+| Budget trends | `GET /api/budgets/history?months=N` | Last N months: totalBudgeted, totalSpent per month |
+| Pulse snapshot | `server/utils/pulse.ts` → `calculatePulse()` | pulse (cents), breakdown, budgetStatus |
+| Debt status | `GET /api/debt/overview` | totalDebt, monthlyInterest, highestEverDebt, per-card balances |
+| Savings progress | `GET /api/savings/summary` | totalSaved, totalTarget, activeBuckets, completedBuckets, monthlyContributions |
+| Subscriptions | `GET /api/subscriptions/summary` | totalMonthly, totalAnnual, activeCount, flaggedCount, staleCount |
+| Transactions | `transactions` table | All expenses with category, date, amount, account |
+| Categories | `categories` table | isEssential flag, budgetAmount per category |
 
-### Schema (Relevant Tables)
+### Existing Budget Utilities (`server/utils/budgets.ts`)
 
-**`subscriptions`:** `id, userId, householdId, name, amount (cents/cycle), frequency (monthly|yearly|weekly), annualCost (cents/year), categoryId, accountId, nextBilling, lastSeen, status (active|cancelled|flagged|stale), autoDetected, notes, createdAt`
+- `getBudgetScope(db, userId)` — returns accountIds + categoryWhere for household-aware queries
+- `getMonthRange(month)` — ISO startDate/endDate for a YYYY-MM string
+- `listRecentMonths(count)` — returns last N months as YYYY-MM strings
+- `parseMonthParam(param)` — validates/defaults month query param
+- `centsToDollars(cents)` — conversion helper
 
-**`recurringExpenses`:** `id, accountId, categoryId, amount (cents), description, frequency (monthly|biweekly|weekly|yearly), nextDue, autoDetected`
+### Infrastructure State
 
-**`savingsBuckets`:** `id, userId, householdId, name, targetAmount, currentAmount, monthlyContribution, targetDate, ...`
+- **No Docker config** — no Dockerfile, docker-compose.yml, or .dockerignore
+- **No health check endpoint** — no `/api/health` for container readiness probes
+- **No graceful shutdown** — sync cron uses `setTimeout`/`setInterval` without cleanup
+- **Database** — SQLite via better-sqlite3, WAL mode, auto-migrations on startup
+- **Cron** — `server/plugins/sync-cron.ts` runs every 24h with 5-min warmup delay
+- **Runtime config** — `NUXT_ENCRYPTION_KEY`, `DATABASE_PATH`, `NUXT_SESSION_PASSWORD`
+- **Build** — `nuxt build` produces `.output/` directory for Node server
 
-**`users`:** `id, name, email, passwordHash, householdId, role, createdAt` — **no `dismissedPatterns` column yet**
+### UI Patterns in Use
 
-**`categories`:** `id, userId, householdId, parentId, name, icon, color, budgetAmount (cents/month), isEssential`
+- **Loading skeletons** — `animate-pulse` divs (dashboard, budget, savings)
+- **Snapshot panels** — `bp-snapshot-panel` class with accent rail left border
+- **Motion reveal** — `bp-motion-reveal` with staggered `--bp-enter-delay`
+- **Inline rows** — `bp-inline-row` with hover translateX
+- **Modals** — `UModal` (Nuxt UI), used for transaction form, impulse check, subscription forms
+- **Toasts** — `useToast().add()` for success/error feedback (used in impulse check, subscription actions)
+- **Empty states** — icon + text + subtle hint (transactions, savings)
 
 ### What's Missing
 
-- No extracted Pulse util — logic lives entirely in `pulse.get.ts` handler
-- No impulse check endpoint or UI
-- No `dismissedPatterns` column on `users` table (or `dismissed_patterns` table)
-- No `GET /api/subscriptions/unconfirmed` endpoint
-- No `POST /api/subscriptions/dismiss-pattern` endpoint
-- No `unconfirmedCount` in subscription summary response
-- No unconfirmed patterns panel on subscriptions page
-- No "Mark as recurring" action on transactions page
-- No dashboard nudge for unconfirmed recurring patterns
-- No `app/composables/useImpulse.ts`
-- No `app/components/ImpulseCheck.vue`
+- No monthly debrief endpoint or UI
+- No previous-month comparison logic
+- No "biggest win" / "biggest concern" narrative generation
+- No Dockerfile or docker-compose.yml
+- No .dockerignore
+- No `/api/health` endpoint
+- No error boundary component
+- No 404/error page
+- No consistent loading patterns across all pages
+- No graceful shutdown handling for cron timers
 
 ---
 
-## 8.1 Database Migration — Dismissed Patterns
+## 9.1 Monthly Debrief — Server API
 
-**New table:** `dismissed_patterns`
+### `GET /api/debrief/monthly` — Month-in-review summary
 
-A small table is preferred over a JSON blob on `users` for queryability and clean separation.
+**File:** `server/api/debrief/monthly.get.ts`
 
-```typescript
-// server/database/schema.ts — add after subscriptions table
-export const dismissedPatterns = sqliteTable('dismissed_patterns', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull().references(() => users.id),
-  merchantName: text('merchant_name').notNull(),   // normalized merchant name
-  createdAt: text('created_at').notNull(),
-})
-
-export type DismissedPattern = typeof dismissedPatterns.$inferSelect
-```
-
-**Unique constraint:** `(userId, merchantName)` — a user can only dismiss a merchant once.
-
-**Checklist:**
-- [ ] Add `dismissedPatterns` table to `server/database/schema.ts`
-- [ ] Export `DismissedPattern` type
-- [ ] Run `npx drizzle-kit generate` to create migration
-- [ ] Verify migration auto-runs on startup
-
----
-
-## 8.2 Extract Pulse Calculation Utility
-
-**File:** `server/utils/pulse.ts`
-
-The Pulse logic in `server/api/pulse.get.ts` must be extracted into a reusable utility so both the existing `pulse.get.ts` endpoint and the new `impulse/check.post.ts` can call it without duplication.
-
-**Exports:**
-
-```typescript
-interface PulseBreakdown {
-  checkingBalance: number        // cents
-  sharedCheckingBalance: number  // cents (household shared accounts)
-  upcomingBills: number          // cents (next 14 days)
-  minDebtPayments: number        // cents
-  savingsContributions: number   // cents
-  pendingTransactions: number    // cents
-}
-
-interface BudgetCategoryStatus {
-  categoryId: string
-  categoryName: string
-  budgetAmount: number    // cents
-  spent: number           // cents
-  remaining: number       // cents
-  percentUsed: number     // 0-100
-}
-
-interface PulseResult {
-  pulse: number                          // cents
-  isHousehold: boolean
-  breakdown: PulseBreakdown
-  budgetStatus: {
-    totalBudgeted: number               // cents
-    totalSpent: number                  // cents
-    percentUsed: number                 // 0-100
-    categories: BudgetCategoryStatus[]
-  }
-}
-
-// Core calculation — used by both pulse.get.ts and impulse/check.post.ts
-async function calculatePulse(db, userId: string, householdId: string | null): Promise<PulseResult>
-```
-
-**Implementation notes:**
-- Move the entire body of `pulse.get.ts`'s handler into `calculatePulse()`
-- `pulse.get.ts` becomes a thin wrapper: auth check → call `calculatePulse()` → serialize response (cents→dollars)
-- The impulse check endpoint will call `calculatePulse()` directly and work in cents internally
-
-**Checklist:**
-- [ ] Create `server/utils/pulse.ts`
-- [ ] Extract checking balance query (personal + shared household accounts)
-- [ ] Extract upcoming bills query (recurringExpenses, next 14 days)
-- [ ] Extract min debt payments calculation
-- [ ] Extract savings contributions query
-- [ ] Extract pending transactions query
-- [ ] Extract budget status calculation (per-category spend vs. budget)
-- [ ] Export `calculatePulse()`, `PulseResult`, `PulseBreakdown`, `BudgetCategoryStatus`
-- [ ] Refactor `server/api/pulse.get.ts` to call `calculatePulse()` (import via `../utils/pulse`)
-- [ ] Verify existing Pulse endpoint returns identical data after refactor
-
----
-
-## 8.3 Impulse Check — Server API
-
-### `POST /api/impulse/check` — Check a potential purchase
-
-**File:** `server/api/impulse/check.post.ts`
-
-Receives a hypothetical purchase and returns a personalized financial reality check using live data from the user's accounts, budgets, savings goals, and Pulse.
-
-**Request body:**
-```typescript
-{
-  amount: number          // dollars
-  description?: string    // e.g. "new headphones" — optional, for context
-  categoryId?: string     // optional, to check against a specific budget
-}
-```
+Aggregates data from all financial domains into a single month-in-review response. Accepts an optional `month` query param (YYYY-MM format, defaults to the current month).
 
 **Implementation:**
 1. Auth via `requireUserSession(event)`
-2. Validate `amount` is a positive number
-3. Fetch `dbUser` from users table (need `householdId`)
-4. Call `calculatePulse(db, userId, householdId)` from extracted util
-5. Convert input `amount` to cents: `amountCents = Math.round(amount * 100)`
-6. If `categoryId` provided:
-   - Find matching category in `pulseResult.budgetStatus.categories`
-   - Calculate `budgetRemainingAfter = category.remaining - amountCents`
-   - Calculate `budgetUsedPercentAfter`
-7. Fetch this month's total discretionary spending:
-   - Sum negative transactions this month where category `isEssential = false`
-   - Exclude transactions on recurring/bill categories
-8. Fetch the closest savings goal by ETA:
-   - Query `savingsBuckets` where `targetDate IS NOT NULL` and `currentAmount < targetAmount`
-   - Sort by `targetDate` ascending, take first
-   - Calculate days delayed: `amountCents / monthlyContribution * 30` (rough estimate)
-9. Calculate verdict (see thresholds below)
-10. Generate plain-language message
-11. Return response (convert cents → dollars at boundary)
+2. Parse `month` param (default: current month)
+3. Fetch `dbUser` for `householdId`
+4. Compute budget scope via `getBudgetScope(db, userId)`
+5. Run queries in parallel (Promise.all):
+
+**Query A — Budget summary for requested month:**
+- Reuse logic from `budgets/summary.get.ts`: categories with spent/budget/remaining
+- Also query the previous month for comparison
+
+**Query B — Total spending by essential vs. discretionary:**
+- Sum negative transactions in the month, grouped by `categories.isEssential`
+- Calculate: `essentialSpend`, `discretionarySpend`, `totalSpend`
+
+**Query C — Top spending categories:**
+- Group expenses by categoryId, sum amounts
+- Sort descending, take top 5
+- Include category name and icon
+
+**Query D — Uncategorized transactions:**
+- Count and sum transactions where `categoryId IS NULL`
+
+**Query E — Debt snapshot:**
+- Current total debt from credit card accounts
+- Compare to debt at start of month (approximation: use current balance + this month's credit card payments)
+- Calculate: `debtChange` (positive = paid down, negative = increased)
+
+**Query F — Savings progress:**
+- Sum `savingsTransactions` deposits this month per bucket
+- Count any buckets that hit `completed` status this month
+- Calculate total contributed this month
+
+**Query G — Subscription changes:**
+- Count subscriptions created this month (new)
+- Count subscriptions cancelled this month
+- Calculate net monthly cost change
+
+**Query H — Previous month comparison:**
+- Total spent last month vs. this month
+- Calculate `spendingChange` percentage
+
+**Query I — Transaction volume:**
+- Total transaction count this month
+- Average transaction amount
+
+6. Generate insights (see insight generation below)
+7. Return response
 
 **Response:**
 ```typescript
 {
-  verdict: 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
-  amount: number                      // dollars (echo back)
-  pulseNow: number                    // dollars
-  pulseAfter: number                  // dollars
-  message: string                     // warm, plain-language summary (1–2 sentences)
-  details: {
-    budgetCategoryName: string | null
-    budgetRemaining: number | null    // dollars remaining in category AFTER purchase
-    budgetUsedPercent: number | null  // 0-100, AFTER purchase
-    savingsGoalName: string | null
-    savingsGoalDaysDelayed: number | null
-    monthlyDiscretionarySpent: number // dollars, this month so far
+  month: string                           // YYYY-MM
+  spending: {
+    total: number                         // dollars
+    essential: number                     // dollars
+    discretionary: number                 // dollars
+    uncategorizedTotal: number            // dollars
+    uncategorizedCount: number
+    previousMonthTotal: number            // dollars
+    changePercent: number                 // negative = spent less (good), positive = spent more
+    transactionCount: number
+    averageTransaction: number            // dollars
   }
-}
-```
-
-**Verdict thresholds (evaluated in order, first match wins):**
-
-| Verdict | Condition |
-|---|---|
-| `not_now` | `pulseAfter <= 0` or `pulseNow <= 0` (already negative) |
-| `tight` | `pulseAfter > 0` but `pulseAfter < pulseNow * 0.3` |
-| `think_twice` | `pulseAfter < pulseNow * 0.6` OR budget category would exceed 100% |
-| `go_for_it` | All other cases (healthy room remaining) |
-
-**Message generation:**
-
-```typescript
-function buildMessage(verdict: string, pulseAfter: number, budgetExceeded: boolean): string {
-  const p = formatDollars(pulseAfter)
-  switch (verdict) {
-    case 'go_for_it':
-      return `You've got room for this. Your Pulse stays healthy at ${p} after.`
-    case 'think_twice':
-      return budgetExceeded
-        ? `This would push your budget over. Your Pulse lands at ${p} — doable, but keep an eye on that category.`
-        : `You can swing it, but it'll leave your Pulse at ${p} — a bit thin for the rest of the month.`
-    case 'tight':
-      return `This month is already stretched. Pulse would drop to ${p}. Maybe wait until next cycle?`
-    case 'not_now':
-      return pulseAfter <= 0
-        ? `This would put your Pulse in the red. Better to wait for a fresh cycle.`
-        : `Your Pulse is already at its limit. This one's better left for later.`
+  topCategories: Array<{
+    name: string
+    icon: string | null
+    spent: number                         // dollars
+    budgetAmount: number                  // dollars (0 if unbudgeted)
+    percentUsed: number                   // 0-100+
+  }>
+  budgetAccuracy: {
+    totalBudgeted: number                 // dollars
+    totalSpent: number                    // dollars
+    percentUsed: number                   // 0-100
+    overBudgetCategories: number          // count of categories >100%
+    underBudgetCategories: number         // count of categories <80%
+    onTrackCategories: number             // count of categories 80-100%
   }
-}
-```
-
-**Import paths** (from `server/api/impulse/check.post.ts`):
-- `../../utils/pulse` → `calculatePulse`
-- `../../utils/db` → `useDB`
-- `../../database/schema` → `users, categories, savingsBuckets, transactions`
-
-**Checklist:**
-- [ ] Create `server/api/impulse/check.post.ts`
-- [ ] Validate `amount` > 0
-- [ ] Call `calculatePulse()` for current Pulse
-- [ ] Look up budget category spend if `categoryId` provided (from pulse result's `budgetStatus.categories`)
-- [ ] Query this month's discretionary spending (non-essential categories)
-- [ ] Query nearest savings goal by `targetDate`
-- [ ] Calculate `savingsGoalDaysDelayed` = `amountCents / monthlyContribution * 30`
-- [ ] Evaluate verdict thresholds in order
-- [ ] Generate plain-language message with `buildMessage()`
-- [ ] Return full response shape with cents→dollars conversion
-
----
-
-## 8.4 Impulse Check — UI Widget
-
-The impulse check is accessed from a persistent button in the dashboard or nav — always one tap away. It opens a compact modal/sheet.
-
-### Entry Points
-
-1. **Pulse card button** — a soft caramel pill on the dashboard Pulse card: `[ ✦ Impulse Check ]`
-2. **Sidebar nav** — bottom of sidebar, subtle link (desktop only)
-3. **Mobile** — accessible from the "More" sheet in mobile bottom bar
-
-### `useImpulse()` Composable
-
-**File:** `app/composables/useImpulse.ts`
-
-```typescript
-interface ImpulseCheckResult {
-  verdict: 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
-  amount: number
-  pulseNow: number
-  pulseAfter: number
-  message: string
-  details: {
-    budgetCategoryName: string | null
-    budgetRemaining: number | null
-    budgetUsedPercent: number | null
-    savingsGoalName: string | null
-    savingsGoalDaysDelayed: number | null
-    monthlyDiscretionarySpent: number
-  }
-}
-
-export function useImpulse() {
-  const open = ref(false)
-  const amount = ref<number | null>(null)
-  const description = ref('')
-  const categoryId = ref<string | null>(null)
-  const result = ref<ImpulseCheckResult | null>(null)
-  const checking = ref(false)
-
-  async function check(): Promise<void> {
-    if (!amount.value || amount.value <= 0) return
-    checking.value = true
-    try {
-      result.value = await $fetch('/api/impulse/check', {
-        method: 'POST',
-        body: {
-          amount: amount.value,
-          description: description.value || undefined,
-          categoryId: categoryId.value || undefined,
-        },
-      })
-    } catch (err) {
-      useToast().add({ title: 'Could not check impulse', color: 'red' })
-    } finally {
-      checking.value = false
-    }
-  }
-
-  function reset() {
-    amount.value = null
-    description.value = ''
-    categoryId.value = null
-    result.value = null
-  }
-
-  function toggle() {
-    open.value = !open.value
-    if (!open.value) reset()
-  }
-
-  return { open, amount, description, categoryId, result, checking, check, reset, toggle }
-}
-```
-
-### `ImpulseCheck.vue` Component
-
-**File:** `app/components/ImpulseCheck.vue`
-
-A modal (UModal) with two states: input form → result panel.
-
-**Modal layout:**
-
-```
-┌──────────────────────────────────────────────────────┐
-│  Impulse Check                                    [×] │
-│                                                       │
-│  How much does it cost?                               │
-│  [$         ]                                         │
-│                                                       │
-│  What is it?  (optional)                              │
-│  [new headphones                    ]                 │
-│                                                       │
-│  Budget category  (optional)                          │
-│  [Clothing & Personal ▾             ]                 │
-│                                                       │
-│                         [Check It]                    │
-├──────────────────────────────────────────────────────┤
-│                                                       │
-│  ✦ You've got room for this.                          │
-│    Your Pulse stays healthy at $420 after.            │
-│                                                       │
-│  Before:  $620   →   After:  $420                     │
-│                                                       │
-│  Clothing budget:  $45 remaining after this purchase  │
-│  ████████████████░░░░  82% used                       │
-│                                                       │
-│  Savings goal "New Laptop" pushed back ~3 days        │
-│                                                       │
-└──────────────────────────────────────────────────────┘
-```
-
-**Component details:**
-- **Props:** none (uses `useImpulse()` composable internally, or receives it via provide/inject)
-- **Amount input:** `UInput` with `type="number"`, dollar prefix, auto-focus on modal open
-- **Description input:** `UInput` with placeholder "e.g. new headphones"
-- **Category dropdown:** `USelectMenu` populated from `useFetch('/api/categories')`, uses `buildGroupedLeafCategoryItems()` from `app/utils/categories.ts` for grouped display
-- **"Check It" button:** `UButton` with loading state bound to `checking`, disabled when `amount` is null/0
-- **Result panel:** conditionally rendered when `result` is not null, animated with CSS transition (smooth expand)
-
-**Verdict display:**
-
-| Verdict | Color | Icon | Tone |
-|---|---|---|---|
-| `go_for_it` | Warm green (`#4ade80` / `emerald`) | ✦ | Encouraging |
-| `think_twice` | Amber (`#fbbf24` / `amber`) | ⚠ | Gentle caution |
-| `tight` | Orange (`#fb923c` / `orange`) | ◈ | Honest, not alarming |
-| `not_now` | Muted red (`#f87171` / `red`) | ✕ | Firm, not shaming |
-
-**Result panel sections (all conditionally rendered):**
-1. **Verdict badge + message** — icon + colored text + plain-language message
-2. **Pulse before/after** — side-by-side: `Before: $620 → After: $420`
-3. **Budget impact** — only when `categoryId` was provided: category name, remaining dollars, progress bar with `budgetUsedPercent`
-4. **Savings goal impact** — only when a goal exists: `"New Laptop" pushed back ~3 days`
-5. **Discretionary spending** — `$X spent on non-essentials this month`
-
-**Interactions:**
-- Amount field auto-focuses on open
-- "Check It" → `POST /api/impulse/check` → animate in result section below form
-- Changing amount and re-clicking "Check It" replaces previous result
-- Close button or click-outside dismisses and resets
-- Category dropdown populated from `GET /api/categories`
-
-**Styling notes:**
-- Modal background: warm dark (`#1a1410` range)
-- Verdict badge uses accent rail pattern (thin left border in verdict color)
-- Pulse before/after uses the same metric-chip style as dashboard
-- Progress bar matches budget page style
-
-**Checklist:**
-- [ ] Create `app/composables/useImpulse.ts`
-- [ ] Create `app/components/ImpulseCheck.vue` — modal with form + result panel
-- [ ] Amount input (UInput, number, dollar prefix, auto-focus)
-- [ ] Optional description text input (UInput)
-- [ ] Optional category dropdown (USelectMenu, grouped via `buildGroupedLeafCategoryItems()`)
-- [ ] "Check It" button → call `check()` → show result with smooth animation
-- [ ] Verdict badge with appropriate color + icon
-- [ ] Pulse before/after display (metric-chip style)
-- [ ] Budget remaining bar (only when category provided, UProgress)
-- [ ] Savings goal impact line (only when a goal exists)
-- [ ] Monthly discretionary spending stat
-- [ ] Close/reset behavior
-
----
-
-## 8.5 Impulse Check — Dashboard + Nav Integration
-
-### Dashboard (`app/pages/index.vue`)
-
-Add an impulse check trigger button to the Pulse card section. The Pulse card is the top/centerpiece section of the dashboard.
-
-**Button placement:** Below the Pulse number and breakdown toggle, as a soft caramel pill:
-
-```
-┌──────────────────────────────────────────┐
-│          Your Pulse                       │
-│            $620                           │
-│       [Show breakdown]                    │
-│                                           │
-│       [ ✦ Impulse Check ]                │
-└──────────────────────────────────────────┘
-```
-
-**Implementation:**
-- Import `ImpulseCheck` component
-- Add `UButton` with `variant="soft"`, warm caramel color, opens the modal via `useImpulse().toggle()`
-- The `ImpulseCheck.vue` modal is rendered once in the page (or in `default.vue` layout for global access)
-
-### Navigation (`app/layouts/default.vue`)
-
-**Desktop sidebar:** Add "Impulse Check" as a subtle link at the bottom of the sidebar, below the finance sub-nav:
-
-```typescript
-// In the sidebar/nav section, after existing links
-{ label: 'Impulse Check', icon: 'i-heroicons-sparkles', action: () => impulseCheck.toggle() }
-```
-
-This is not a route link — it's a button that opens the modal.
-
-**Mobile bottom bar:** Add to the "More" sheet (alongside Subscriptions, Savings, Debt, Household, Settings).
-
-**Implementation notes:**
-- The `ImpulseCheck.vue` component should be rendered in `default.vue` layout (once, globally) rather than per-page, so it's accessible from both nav and dashboard
-- `useImpulse()` is called in `default.vue` and the `open` ref controls the modal
-
-**Checklist:**
-- [ ] Add impulse check button to dashboard Pulse card in `app/pages/index.vue`
-- [ ] Render `ImpulseCheck.vue` in `app/layouts/default.vue` (global modal)
-- [ ] Add "Impulse Check" action button to desktop sidebar nav
-- [ ] Add "Impulse Check" to mobile "More" sheet
-- [ ] Wire all entry points to `useImpulse().toggle()`
-
----
-
-## 8.6 Unconfirmed Recurring Patterns — Server API
-
-### `GET /api/subscriptions/unconfirmed` — Pending detections
-
-**File:** `server/api/subscriptions/unconfirmed.get.ts`
-
-Returns transaction patterns that look recurring but haven't been confirmed as subscriptions. Reuses the detection algorithm from `detect.post.ts` but filters out confirmed subscriptions and dismissed patterns.
-
-**Implementation:**
-1. Auth via `requireUserSession(event)`
-2. Fetch user's accessible account IDs (personal + shared household)
-3. Fetch last 430 days of negative transactions (same as `detect.post.ts`)
-4. Group by `normalizedMerchantName::accountId`
-5. Apply same detection logic: amount consistency (60%+), interval regularity (60%+)
-6. Fetch user's confirmed subscriptions → extract normalized names
-7. Fetch user's dismissed patterns from `dismissed_patterns` table
-8. Filter out patterns that match a confirmed subscription name (via `namesLikelyMatch()`)
-9. Filter out patterns that match a dismissed merchant name
-10. Sort remaining by confidence (occurrences × recency)
-11. Return patterns
-
-**Note on code reuse:** The detection logic in `detect.post.ts` (lines 42–117) should be extracted into a shared function in `server/utils/subscriptions.ts` so both `detect.post.ts` and `unconfirmed.get.ts` can call it. The extracted function returns all detected patterns; each endpoint applies its own filtering.
-
-**New utility in `server/utils/subscriptions.ts`:**
-```typescript
-interface DetectedPattern {
-  merchantName: string            // normalized
-  estimatedAmount: number         // median amount in cents
-  estimatedFrequency: 'monthly' | 'weekly' | 'yearly' | 'irregular'
-  confidence: number              // 0-1
-  occurrences: number
-  lastSeen: string                // ISO date
-  sampleTransactionIds: string[]
-  accountId: string
-}
-
-// Extract from detect.post.ts
-async function detectRecurringPatterns(
-  db, userId: string, accountIds: string[]
-): Promise<DetectedPattern[]>
-```
-
-**Response:**
-```typescript
-{
-  patterns: Array<{
-    merchantName: string
-    estimatedAmount: number         // dollars (converted from cents)
-    estimatedFrequency: 'monthly' | 'weekly' | 'yearly' | 'irregular'
-    occurrences: number
-    lastSeen: string                // ISO date
-    sampleTransactionIds: string[]
+  debt: {
+    currentTotal: number                  // dollars
+    changeThisMonth: number              // dollars (positive = paid down)
+    monthlyInterest: number              // dollars
+  } | null                                // null if no credit cards
+  savings: {
+    contributedThisMonth: number         // dollars
+    bucketsCompleted: number             // count
+    totalSaved: number                   // dollars
+    totalTarget: number                  // dollars
+  } | null                                // null if no savings buckets
+  subscriptions: {
+    monthlyTotal: number                 // dollars
+    newThisMonth: number                 // count
+    cancelledThisMonth: number           // count
+  } | null                                // null if no subscriptions
+  insights: Array<{
+    type: 'win' | 'heads_up' | 'neutral'
+    message: string
   }>
 }
 ```
 
-**Import paths** (from `server/api/subscriptions/unconfirmed.get.ts`):
-- `../../utils/subscriptions` → `detectRecurringPatterns, namesLikelyMatch, normalizeMerchantName`
-- `../../utils/db` → `useDB`
-- `../../database/schema` → `subscriptions, dismissedPatterns, transactions, accounts`
+**Insight generation:**
 
-**Checklist:**
-- [ ] Extract detection logic from `detect.post.ts` into `detectRecurringPatterns()` in `server/utils/subscriptions.ts`
-- [ ] Refactor `detect.post.ts` to call extracted function
-- [ ] Create `server/api/subscriptions/unconfirmed.get.ts`
-- [ ] Fetch confirmed subscription names for exclusion
-- [ ] Fetch dismissed patterns for exclusion
-- [ ] Filter and return unconfirmed patterns sorted by confidence
-- [ ] Convert cents → dollars in response
+Insights are short, warm observations generated from the data. Each insight is typed as `win` (celebrate), `heads_up` (gentle flag), or `neutral` (informational).
 
----
-
-### `POST /api/subscriptions/dismiss-pattern` — Dismiss a recurring pattern
-
-**File:** `server/api/subscriptions/dismiss-pattern.post.ts`
-
-Stores a dismissal so the merchant/pattern doesn't resurface in unconfirmed patterns.
-
-**Request body:**
 ```typescript
-{
-  merchantName: string   // will be normalized before storage
-}
-```
+function generateInsights(data): Insight[] {
+  const insights: Insight[] = []
 
-**Implementation:**
-1. Auth via `requireUserSession(event)`
-2. Validate `merchantName` is non-empty
-3. Normalize the merchant name via `normalizeMerchantName()`
-4. Check if already dismissed (idempotent — don't error on duplicate)
-5. Insert into `dismissed_patterns` table
-6. Return success
-
-**Response:**
-```typescript
-{
-  dismissed: {
-    id: string
-    merchantName: string    // normalized
-    createdAt: string
+  // Spending comparison
+  if (data.spending.changePercent < -5) {
+    insights.push({
+      type: 'win',
+      message: `You spent ${Math.abs(data.spending.changePercent).toFixed(0)}% less than last month. Nice work.`
+    })
+  } else if (data.spending.changePercent > 15) {
+    insights.push({
+      type: 'heads_up',
+      message: `Spending was up ${data.spending.changePercent.toFixed(0)}% compared to last month.`
+    })
   }
+
+  // Budget accuracy
+  if (data.budgetAccuracy.overBudgetCategories === 0 && data.budgetAccuracy.totalBudgeted > 0) {
+    insights.push({
+      type: 'win',
+      message: 'Every budget category stayed within limits this month.'
+    })
+  } else if (data.budgetAccuracy.overBudgetCategories >= 3) {
+    insights.push({
+      type: 'heads_up',
+      message: `${data.budgetAccuracy.overBudgetCategories} categories went over budget. Might be worth adjusting limits.`
+    })
+  }
+
+  // Debt progress
+  if (data.debt && data.debt.changeThisMonth > 0) {
+    insights.push({
+      type: 'win',
+      message: `Paid down ${formatDollars(data.debt.changeThisMonth)} in debt this month.`
+    })
+  }
+
+  // Savings milestones
+  if (data.savings && data.savings.bucketsCompleted > 0) {
+    insights.push({
+      type: 'win',
+      message: `${data.savings.bucketsCompleted} savings goal${data.savings.bucketsCompleted > 1 ? 's' : ''} completed!`
+    })
+  }
+
+  // Uncategorized transactions
+  if (data.spending.uncategorizedCount > 5) {
+    insights.push({
+      type: 'heads_up',
+      message: `${data.spending.uncategorizedCount} transactions still uncategorized — budgets work better when everything's sorted.`
+    })
+  }
+
+  // Discretionary ratio
+  const discretionaryRatio = data.spending.total > 0
+    ? data.spending.discretionary / data.spending.total
+    : 0
+  if (discretionaryRatio > 0.6) {
+    insights.push({
+      type: 'neutral',
+      message: `${(discretionaryRatio * 100).toFixed(0)}% of spending this month was discretionary.`
+    })
+  }
+
+  return insights.slice(0, 5) // Cap at 5 insights
 }
 ```
 
-**Import paths** (from `server/api/subscriptions/dismiss-pattern.post.ts`):
-- `../../utils/subscriptions` → `normalizeMerchantName`
+**Import paths** (from `server/api/debrief/monthly.get.ts`):
 - `../../utils/db` → `useDB`
-- `../../database/schema` → `dismissedPatterns`
+- `../../utils/budgets` → `getBudgetScope, getMonthRange, centsToDollars, parseMonthParam`
+- `../../database/schema` → `users, categories, transactions, accounts, savingsBuckets, savingsTransactions, subscriptions`
 
 **Checklist:**
-- [ ] Create `server/api/subscriptions/dismiss-pattern.post.ts`
-- [ ] Validate merchantName non-empty
-- [ ] Normalize merchant name
-- [ ] Upsert into `dismissed_patterns` table (ignore if exists)
-- [ ] Return dismissed record
+- [ ] Create `server/api/debrief/monthly.get.ts`
+- [ ] Parse and validate `month` query param
+- [ ] Query budget summary for requested and previous month
+- [ ] Query essential vs. discretionary spending split
+- [ ] Query top 5 spending categories
+- [ ] Query uncategorized transaction count + total
+- [ ] Query debt change this month
+- [ ] Query savings contributions and completions this month
+- [ ] Query subscription additions/cancellations this month
+- [ ] Calculate spending change vs. previous month
+- [ ] Generate insights array (wins, heads-ups, neutral)
+- [ ] Return full response with cents→dollars conversion
+- [ ] Handle edge cases: no transactions, no budgets, no debt, no savings
 
 ---
 
-### Update `GET /api/subscriptions/summary` — Add unconfirmed count
+## 9.2 Monthly Debrief — UI
 
-**File:** `server/api/subscriptions/summary.get.ts`
+### `useDebrief()` Composable
 
-Add `unconfirmedCount` to the existing summary response so the dashboard can show a nudge.
+**File:** `app/composables/useDebrief.ts`
 
-**Implementation:**
-- After existing summary queries, call `detectRecurringPatterns()` with the same filtering as `unconfirmed.get.ts`
-- Count the remaining unconfirmed patterns
-- Add `unconfirmedCount: number` to response
-
-**Performance note:** The detection scan queries 430 days of transactions. To keep the summary endpoint fast, consider caching the count or doing a lighter query. Options:
-1. **Simple approach (recommended for now):** Run the full detection, count results. The 430-day scan is already fast for typical user volumes.
-2. **Future optimization:** Cache unconfirmed count in a user-level field, invalidated on new sync or subscription change.
-
-**Updated response (additions only):**
 ```typescript
-{
-  // ... existing fields (activeCount, flaggedCount, staleCount, cancelledCount, etc.)
-  unconfirmedCount: number   // NEW — number of unconfirmed recurring patterns
+export function useDebrief() {
+  const open = ref(false)
+  const selectedMonth = ref(getCurrentMonth()) // YYYY-MM
+
+  const { data, pending, refresh } = useFetch('/api/debrief/monthly', {
+    params: computed(() => ({ month: selectedMonth.value })),
+    immediate: false,
+  })
+
+  function openModal(month?: string) {
+    if (month) selectedMonth.value = month
+    open.value = true
+    refresh()
+  }
+
+  function closeModal() {
+    open.value = false
+  }
+
+  function previousMonth() {
+    selectedMonth.value = shiftMonth(selectedMonth.value, -1)
+    refresh()
+  }
+
+  function nextMonth() {
+    const next = shiftMonth(selectedMonth.value, 1)
+    if (next <= getCurrentMonth()) {
+      selectedMonth.value = next
+      refresh()
+    }
+  }
+
+  return { open, selectedMonth, data, pending, openModal, closeModal, previousMonth, nextMonth }
 }
 ```
 
+**Helper functions (inline or in utils):**
+```typescript
+function getCurrentMonth(): string {
+  return new Date().toISOString().slice(0, 7)
+}
+
+function shiftMonth(month: string, delta: number): string {
+  const [year, mon] = month.split('-').map(Number)
+  const date = new Date(Date.UTC(year, mon - 1 + delta, 1))
+  return date.toISOString().slice(0, 7)
+}
+
+function formatMonthLabel(month: string): string {
+  const [year, mon] = month.split('-').map(Number)
+  return new Date(Date.UTC(year, mon - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+}
+```
+
+### `MonthlyDebrief.vue` Component
+
+**File:** `app/components/MonthlyDebrief.vue`
+
+A full-screen modal or large modal (UModal with `fullscreen` on mobile) presenting the month-in-review as a narrative flow, not a data dump.
+
+**Modal layout:**
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  [←]  March 2026  [→]                              [×]  │
+│                                                         │
+│  ┌─────────────────────────────────────────────────────┐│
+│  │ ✦  You spent 8% less than last month. Nice work.   ││
+│  │ ✦  Every budget category stayed within limits.     ││
+│  │ ◈  12 transactions still uncategorized.            ││
+│  └─────────────────────────────────────────────────────┘│
+│                                                         │
+│  Spending Overview                                      │
+│  ──────────────────────────────────                     │
+│  Total spent        $2,340     (-8% vs. Feb)            │
+│  Essential          $1,560      67%                     │
+│  Discretionary      $780        33%                     │
+│                                                         │
+│  Top Categories                                         │
+│  ──────────────────────────────────                     │
+│  🛒 Groceries         $620 / $700   89%  ████████░░     │
+│  🍽️ Dining Out        $340 / $400   85%  ████████░░     │
+│  ⛽ Gas                $180 / $200   90%  █████████░     │
+│  👕 Clothing           $140 / $150   93%  █████████░     │
+│  🎮 Entertainment      $120 / $100  120%  ██████████▓   │
+│                                                         │
+│  Budget Accuracy                                        │
+│  ──────────────────────────────────                     │
+│  8 on track · 1 over · 3 under budget                   │
+│  Overall: $2,340 of $2,800 budgeted (84%)               │
+│                                                         │
+│  Debt Progress                                          │
+│  ──────────────────────────────────                     │
+│  Paid down $280 this month                              │
+│  Remaining: $4,200 · Interest: $52/mo                   │
+│                                                         │
+│  Savings                                                │
+│  ──────────────────────────────────                     │
+│  Contributed $450 across 3 goals                        │
+│  1 goal completed! 🎉                                   │
+│                                                         │
+│  Subscriptions                                          │
+│  ──────────────────────────────────                     │
+│  $89.50/mo across 6 active subscriptions                │
+│  1 new · 0 cancelled                                    │
+│                                                         │
+└─────────────────────────────────────────────────────────┘
+```
+
+**Component details:**
+- **Month navigation:** Left/right arrows to browse previous months. Cannot go past current month. Month label shows "March 2026" format.
+- **Insights section:** Top of modal, rendered as a warm card with accent rail. Each insight uses icon based on type: ✦ (win/green), ◈ (heads_up/amber), ○ (neutral/gray).
+- **Spending overview:** Metric chips showing total, essential, discretionary. Change vs. last month shown as colored badge (green if negative/good, amber if positive/high).
+- **Top categories:** List with name, icon, spent/budget, percent, progress bar. Over-budget categories get amber/red bar fill.
+- **Budget accuracy:** Summary counts (on-track, over, under) with overall percent.
+- **Debt/Savings/Subscriptions:** Conditional sections — only rendered if the user has data in that domain.
+- **Loading state:** Skeleton loader matching the layout while `pending` is true.
+- **Empty month:** If no transactions exist for the selected month, show a warm empty state: "Nothing to review for this month yet."
+
+**Styling notes:**
+- Uses same warm dark aesthetic as rest of app
+- Section headers use subtle uppercase kicker style (like mobile sheet headings)
+- Progress bars match budget page style
+- Insights card uses accent rail pattern with warm caramel left border
+- Metric values use the same font weight/size as dashboard metric chips
+
 **Checklist:**
-- [ ] Update `server/api/subscriptions/summary.get.ts`
-- [ ] Call `detectRecurringPatterns()` and apply exclusion filters
-- [ ] Add `unconfirmedCount` to response
-- [ ] Verify existing summary fields unchanged
+- [ ] Create `app/composables/useDebrief.ts`
+- [ ] Create `app/components/MonthlyDebrief.vue`
+- [ ] Month navigation (previous/next with boundary check)
+- [ ] Insights section with typed icons and colors
+- [ ] Spending overview: total, essential, discretionary, change vs. last month
+- [ ] Top categories with progress bars
+- [ ] Budget accuracy summary (on-track / over / under counts)
+- [ ] Debt progress section (conditional)
+- [ ] Savings contributions section (conditional)
+- [ ] Subscriptions summary section (conditional)
+- [ ] Loading skeleton
+- [ ] Empty month state
+- [ ] Responsive layout (full-width on mobile)
 
 ---
 
-## 8.7 Unconfirmed Recurring Patterns — UI
+## 9.3 Monthly Debrief — Dashboard + Nav Integration
 
-### Subscriptions Page Panel (`app/pages/subscriptions.vue`)
+### Dashboard (`app/pages/index.vue`)
 
-Add an "Unconfirmed Recurring Patterns" section to the subscriptions page. Positioned above the main subscriptions list.
+Add a "Monthly Debrief" trigger to the dashboard, below the budget snapshot section.
 
 **Layout:**
 ```
 ┌──────────────────────────────────────────────────────┐
-│  Unconfirmed Recurring Patterns                   3  │
-│                                                       │
-│  ┌─────────────────────────────────────────────────┐  │
-│  │ Netflix           $17.99 / month                │  │
-│  │ 4 occurrences · Last seen Mar 5                 │  │
-│  │              [Add to Subscriptions] [Dismiss]   │  │
-│  ├─────────────────────────────────────────────────┤  │
-│  │ Spotify           $9.99 / month                 │  │
-│  │ 6 occurrences · Last seen Mar 1                 │  │
-│  │              [Add to Subscriptions] [Dismiss]   │  │
-│  ├─────────────────────────────────────────────────┤  │
-│  │ LCBO #0234        $38.00 / irregular            │  │
-│  │ 3 occurrences · Last seen Feb 20                │  │
-│  │              [Add to Subscriptions] [Dismiss]   │  │
-│  └─────────────────────────────────────────────────┘  │
+│  📊  See how March is going — Monthly Debrief →       │
 └──────────────────────────────────────────────────────┘
 ```
 
-**Interactions:**
-- **"Add to Subscriptions"** → Opens existing subscription creation modal, pre-filled:
-  - `name` = `merchantName`
-  - `amount` = `estimatedAmount` (dollars)
-  - `frequency` = `estimatedFrequency` (map `'irregular'` → `'monthly'` as default, user can change)
-  - User confirms → creates subscription via `POST /api/subscriptions`
-  - On success, pattern disappears from unconfirmed list (refresh data)
-- **"Dismiss"** → `POST /api/subscriptions/dismiss-pattern` → pattern disappears immediately (optimistic update)
-- **Auto-scroll:** When URL has `?review=recurring`, auto-scroll to this section and briefly highlight it (subtle pulse animation)
+**Implementation:**
+- Render as a `bp-snapshot-panel` with accent rail
+- Clicking opens the debrief modal for the current month
+- Uses same warm styling as other dashboard panels
 
-**Data fetching:**
-- `useFetch('/api/subscriptions/unconfirmed')` — separate from the main subscriptions list
-- Section is hidden when `patterns.length === 0`
+### Navigation (`app/layouts/default.vue`)
+
+**Desktop secondary nav:** Add "Monthly Debrief" as an action button in the finance sub-nav bar, similar to "Impulse Check":
+
+```typescript
+// In the secondary nav, after Impulse Check
+<button class="bp-secondary-link bp-secondary-action" @click="openDebrief">
+  <UIcon name="i-heroicons-chart-bar" class="h-3.5 w-3.5" />
+  Monthly Debrief
+</button>
+```
+
+**Mobile "More" sheet:** Add "Monthly Debrief" to the mobile more links.
+
+**Implementation notes:**
+- `MonthlyDebrief.vue` rendered once in `default.vue` layout (global modal, same pattern as ImpulseCheck)
+- `useDebrief()` called in `default.vue`, shared via composable
 
 **Checklist:**
-- [ ] Add unconfirmed patterns section to `app/pages/subscriptions.vue`
-- [ ] Fetch from `GET /api/subscriptions/unconfirmed`
-- [ ] Display each pattern: merchant name, amount, frequency, occurrences, last seen
-- [ ] "Add to Subscriptions" → pre-fill subscription form modal
-- [ ] "Dismiss" → POST dismiss-pattern → optimistic removal from list
-- [ ] Auto-scroll + highlight when `?review=recurring` query param present
-- [ ] Hide section when no patterns exist
-- [ ] Accent rail styling on section header (warm caramel left border)
+- [ ] Add debrief trigger panel to dashboard in `app/pages/index.vue`
+- [ ] Render `MonthlyDebrief.vue` in `app/layouts/default.vue` (global modal)
+- [ ] Add "Monthly Debrief" action to desktop finance sub-nav
+- [ ] Add "Monthly Debrief" to mobile "More" sheet
+- [ ] Wire all entry points to `useDebrief().openModal()`
 
 ---
 
-### "Mark as Recurring" on Transactions Page (`app/pages/transactions.vue`)
+## 9.4 Polish Pass — Error Handling & Loading States
 
-Add a context action on transaction rows to manually flag a transaction as a subscription.
+### Health Check Endpoint
+
+**File:** `server/api/health.get.ts`
+
+A lightweight endpoint for Docker health checks and uptime monitoring.
 
 **Implementation:**
-- Add a "Mark as recurring" option to the transaction row's action menu (likely a dropdown or `...` menu)
-- On click, opens the subscription creation modal pre-filled with:
-  - `name` = transaction's `description` (or merchant name if available)
-  - `amount` = absolute value of transaction amount (dollars)
-  - `frequency` = `'monthly'` (default, user can change)
-  - `accountId` = transaction's account
-- On subscription creation success:
-  - Auto-dismiss the merchant from unconfirmed patterns (call `POST /api/subscriptions/dismiss-pattern` with normalized name)
-  - Show toast: "Subscription added"
+```typescript
+export default defineEventHandler(async () => {
+  const db = useDB()
 
-**Note:** This action should only appear on expense transactions (negative amounts), not on income.
+  // Quick DB connectivity check
+  const result = db.get<{ ok: number }>(sql`SELECT 1 as ok`)
+
+  return {
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    database: result?.ok === 1 ? 'connected' : 'error',
+  }
+})
+```
+
+**Notes:**
+- No auth required — this is for infrastructure probes
+- Keep it fast: single SELECT 1 query
+- Returns HTTP 200 on success, 500 on DB failure
 
 **Checklist:**
-- [ ] Add "Mark as recurring" action to transaction row dropdown/menu in `app/pages/transactions.vue`
-- [ ] Only show on expense transactions (amount < 0)
-- [ ] Pre-fill subscription form with transaction data
-- [ ] On confirm, create subscription + auto-dismiss pattern
-- [ ] Show success toast
+- [ ] Create `server/api/health.get.ts`
+- [ ] Test DB connectivity with `SELECT 1`
+- [ ] Return status + timestamp + database state
+- [ ] No auth required
 
----
+### Error Page
 
-### Dashboard Recurring Nudge (`app/pages/index.vue`)
+**File:** `app/error.vue`
 
-If there are unconfirmed recurring patterns, show a subtle nudge on the dashboard.
-
-**Placement:** Below the subscriptions snapshot section (or inline within it).
+A warm, branded error page for 404s and unhandled errors. Nuxt renders this automatically for route misses and server errors.
 
 **Layout:**
 ```
-┌──────────────────────────────────────────────────────┐
-│  ◈  3 recurring patterns detected — Review them →    │
-└──────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────┐
+│                                          │
+│          BudgetPulse                     │
+│                                          │
+│     Something went sideways.             │
+│                                          │
+│     404 — This page doesn't exist.       │
+│     (or)                                 │
+│     500 — Something broke on our end.    │
+│                                          │
+│          [Back to Dashboard]             │
+│                                          │
+└──────────────────────────────────────────┘
 ```
 
 **Implementation:**
-- The subscription summary fetch (`GET /api/subscriptions/summary`) already returns `unconfirmedCount` (added in 8.6)
-- Conditionally render the nudge when `unconfirmedCount > 0`
-- Clicking links to `/subscriptions?review=recurring`
-- Style: subtle, warm-toned banner with accent rail (left border), not alarming
+- Uses `useError()` composable to get error details
+- Shows different copy for 404 vs. 500
+- "Back to Dashboard" button calls `clearError({ redirect: '/' })`
+- Matches the warm dark aesthetic (not a jarring white page)
+- Centered layout, minimal
 
 **Checklist:**
-- [ ] Add recurring nudge to `app/pages/index.vue` dashboard
-- [ ] Show when `unconfirmedCount > 0` from subscription summary
-- [ ] Link to `/subscriptions?review=recurring`
-- [ ] Warm, subtle styling (not alarming)
-- [ ] Hide when count is 0
+- [ ] Create `app/error.vue`
+- [ ] Handle 404 with "Page not found" messaging
+- [ ] Handle 500 with "Something went wrong" messaging
+- [ ] "Back to Dashboard" action with `clearError`
+- [ ] Warm dark styling matching app aesthetic
+
+### Consistent Loading Skeletons
+
+Audit all pages and ensure consistent loading patterns. Currently some pages use skeletons, some use spinners, some show nothing.
+
+**Standard pattern to apply across all pages:**
+
+```vue
+<!-- Loading skeleton for metric chips -->
+<div v-if="pending" class="bp-skeleton-chip" />
+
+<!-- Loading skeleton for list sections -->
+<div v-if="pending" class="space-y-2">
+  <div v-for="i in 3" :key="i" class="bp-skeleton-row" />
+</div>
+```
+
+**Add to `app/assets/css/main.css`:**
+```css
+.bp-skeleton-chip {
+  height: 2.5rem;
+  border-radius: 0.7rem;
+  background: color-mix(in oklch, var(--color-gray-800) 80%, var(--color-primary-900) 12%);
+  animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.bp-skeleton-row {
+  height: 3.5rem;
+  border-radius: 0.7rem;
+  background: color-mix(in oklch, var(--color-gray-800) 80%, var(--color-primary-900) 12%);
+  animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+```
+
+**Pages to audit:**
+- `index.vue` — already has good skeletons ✓
+- `budget.vue` — has metric skeletons, verify list sections
+- `transactions.vue` — verify loading state
+- `subscriptions.vue` — verify loading state
+- `savings.vue` — verify loading state
+- `debt.vue` — verify loading state
+- `settings.vue` — verify loading state
+- `household.vue` — verify loading state
+
+**Checklist:**
+- [ ] Add skeleton CSS classes to `main.css`
+- [ ] Audit and fix loading states on `budget.vue`
+- [ ] Audit and fix loading states on `transactions.vue`
+- [ ] Audit and fix loading states on `subscriptions.vue`
+- [ ] Audit and fix loading states on `savings.vue`
+- [ ] Audit and fix loading states on `debt.vue`
+- [ ] Audit and fix loading states on `settings.vue`
+- [ ] Audit and fix loading states on `household.vue`
+
+### Toast Notifications for Fetch Errors
+
+Add consistent error feedback when API calls fail. Currently only the impulse check composable shows error toasts.
+
+**Pattern to apply:**
+```typescript
+// On failed mutation (POST/PUT/DELETE)
+catch (err) {
+  useToast().add({ title: 'Could not save changes', color: 'red' })
+}
+```
+
+**Pages/actions to audit:**
+- Transaction creation/update/deletion
+- Category creation/update/deletion
+- Account creation/update/deletion
+- Budget amount updates
+- Savings bucket operations
+- Subscription operations
+- Household operations
+- Sync operations
+
+**Checklist:**
+- [ ] Add error toasts to transaction mutations
+- [ ] Add error toasts to category mutations
+- [ ] Add error toasts to account mutations
+- [ ] Add error toasts to savings mutations
+- [ ] Add error toasts to subscription mutations
+- [ ] Add error toasts to household mutations
+- [ ] Add error toasts to sync operations
+- [ ] Add success toasts where appropriate (delete confirmations, etc.)
+
+---
+
+## 9.5 Docker Finalization
+
+### Dockerfile
+
+**File:** `Dockerfile`
+
+Multi-stage build for a minimal production image.
+
+```dockerfile
+# Stage 1: Install dependencies and build
+FROM node:22-alpine AS builder
+
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+WORKDIR /app
+
+# Install dependencies
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+# Copy source and build
+COPY . .
+RUN pnpm run build
+
+# Stage 2: Production image
+FROM node:22-alpine AS runner
+
+RUN apk add --no-cache tini
+
+WORKDIR /app
+
+# Copy built output
+COPY --from=builder /app/.output .output
+
+# Create data directory for SQLite
+RUN mkdir -p /data && chown -R node:node /data
+
+USER node
+
+ENV NODE_ENV=production
+ENV DATABASE_PATH=/data/budget.db
+ENV HOST=0.0.0.0
+ENV PORT=3000
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://localhost:3000/api/health || exit 1
+
+ENTRYPOINT ["tini", "--"]
+CMD ["node", ".output/server/index.mjs"]
+```
+
+**Key decisions:**
+- **Node 22 Alpine** — small image, LTS support
+- **pnpm** — matches project lockfile
+- **tini** — proper PID 1 signal handling for graceful shutdown
+- **Non-root user** — runs as `node` user for security
+- **SQLite volume** — `/data` directory for persistent database
+- **HEALTHCHECK** — uses the `/api/health` endpoint
+
+### docker-compose.yml
+
+**File:** `docker-compose.yml`
+
+```yaml
+services:
+  budgetpulse:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      - budget-data:/data
+    environment:
+      - DATABASE_PATH=/data/budget.db
+      - NUXT_SESSION_PASSWORD=${NUXT_SESSION_PASSWORD:?Session password required}
+      - NUXT_ENCRYPTION_KEY=${NUXT_ENCRYPTION_KEY:-}
+    restart: unless-stopped
+
+volumes:
+  budget-data:
+```
+
+**Usage:**
+```bash
+# First run — set required env vars
+echo "NUXT_SESSION_PASSWORD=$(openssl rand -hex 32)" > .env
+
+# Start
+docker compose up -d
+
+# View logs
+docker compose logs -f
+
+# Stop
+docker compose down
+
+# Backup database
+docker compose cp budgetpulse:/data/budget.db ./backup-budget.db
+```
+
+### .dockerignore
+
+**File:** `.dockerignore`
+
+```
+node_modules
+.output
+.nuxt
+.git
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+tests/
+docs/
+.claude/
+*.md
+```
+
+### .env.example
+
+**File:** `.env.example`
+
+```bash
+# Required — session encryption (generate with: openssl rand -hex 32)
+NUXT_SESSION_PASSWORD=
+
+# Required for SimpleFIN bank sync — encryption key for stored credentials
+NUXT_ENCRYPTION_KEY=
+
+# Optional — database location (default: /data/budget.db in Docker, ./data/budget.db locally)
+# DATABASE_PATH=./data/budget.db
+```
+
+**Checklist:**
+- [ ] Create `Dockerfile` with multi-stage build
+- [ ] Create `docker-compose.yml` with volume mount
+- [ ] Create `.dockerignore`
+- [ ] Create `.env.example` with documented vars
+- [ ] Test `docker compose build` succeeds
+- [ ] Test `docker compose up` starts and serves on port 3000
+- [ ] Verify `/api/health` returns OK inside container
+- [ ] Verify SQLite database persists across container restarts
+- [ ] Verify auto-migrations run on first start
+- [ ] Verify sync cron runs inside container
+- [ ] Test database backup via `docker compose cp`
 
 ---
 
@@ -796,108 +822,104 @@ If there are unconfirmed recurring patterns, show a subtle nudge on the dashboar
 
 Steps ordered for incremental delivery and testability.
 
-### Step 1: Schema + Migration (8.1)
-Add dismissed patterns table. Generate migration.
-
-**Files created/modified:**
-- `server/database/schema.ts` — add `dismissedPatterns` table + type export
-- `server/database/migrations/` — new migration (auto-generated)
-
-### Step 2: Extract Pulse Utility (8.2)
-Extract Pulse calculation into shared util. Refactor existing endpoint.
+### Step 1: Health Check Endpoint (9.4 partial)
+Create `/api/health` — needed by Docker and useful independently.
 
 **Files created:**
-- `server/utils/pulse.ts`
+- `server/api/health.get.ts`
 
-**Files modified:**
-- `server/api/pulse.get.ts` — refactor to call `calculatePulse()`
+**Verify:** `GET /api/health` returns `{ status: 'ok', database: 'connected' }`
 
-**Verify:** Existing Pulse endpoint returns identical data.
-
-### Step 3: Impulse Check API (8.3)
-Create the impulse check endpoint using the extracted Pulse utility.
+### Step 2: Monthly Debrief API (9.1)
+Build the debrief aggregation endpoint.
 
 **Files created:**
-- `server/api/impulse/check.post.ts`
+- `server/api/debrief/monthly.get.ts`
 
-**Verify:** POST with amount returns verdict, pulse before/after, details.
+**Verify:** `GET /api/debrief/monthly` returns spending, categories, insights for current month. `GET /api/debrief/monthly?month=2026-02` returns previous month data.
 
-### Step 4: Impulse Check UI (8.4 + 8.5)
+### Step 3: Monthly Debrief UI (9.2 + 9.3)
 Build the modal component, composable, and wire into dashboard + nav.
 
 **Files created:**
-- `app/composables/useImpulse.ts`
-- `app/components/ImpulseCheck.vue`
+- `app/composables/useDebrief.ts`
+- `app/components/MonthlyDebrief.vue`
 
 **Files modified:**
-- `app/pages/index.vue` — add impulse check button to Pulse card
-- `app/layouts/default.vue` — render global modal + add sidebar/mobile entry
+- `app/pages/index.vue` — add debrief trigger panel
+- `app/layouts/default.vue` — render global modal + add nav entries
 
-### Step 5: Extract Detection Logic + Unconfirmed API (8.6)
-Extract recurring detection into shared function, create unconfirmed + dismiss endpoints, update summary.
+### Step 4: Error Page + Loading Polish (9.4)
+Create error page, standardize loading skeletons, add error toasts.
 
 **Files created:**
-- `server/api/subscriptions/unconfirmed.get.ts`
-- `server/api/subscriptions/dismiss-pattern.post.ts`
+- `app/error.vue`
 
 **Files modified:**
-- `server/utils/subscriptions.ts` — add `detectRecurringPatterns()` function
-- `server/api/subscriptions/detect.post.ts` — refactor to call extracted function
-- `server/api/subscriptions/summary.get.ts` — add `unconfirmedCount`
+- `app/assets/css/main.css` — add skeleton classes
+- `app/pages/budget.vue` — audit loading states
+- `app/pages/transactions.vue` — audit loading states
+- `app/pages/subscriptions.vue` — audit loading states
+- `app/pages/savings.vue` — audit loading states
+- `app/pages/debt.vue` — audit loading states
+- `app/pages/settings.vue` — audit loading states
+- Various pages — add error toast handling to mutations
 
-### Step 6: Recurring UI (8.7)
-Add unconfirmed panel to subscriptions, mark-as-recurring on transactions, dashboard nudge.
+### Step 5: Docker (9.5)
+Create Docker configuration and verify containerized deployment.
 
-**Files modified:**
-- `app/pages/subscriptions.vue` — unconfirmed patterns panel + auto-scroll
-- `app/pages/transactions.vue` — "Mark as recurring" action on transaction rows
-- `app/pages/index.vue` — recurring nudge banner
+**Files created:**
+- `Dockerfile`
+- `docker-compose.yml`
+- `.dockerignore`
+- `.env.example`
 
-### Step 7: Testing + Polish
-- [ ] Enter a purchase amount → verify verdict matches expected thresholds
-- [ ] Enter amount that exceeds Pulse → verify `not_now` verdict and correct message tone
-- [ ] Enter amount with `pulseAfter` between 0 and 30% → verify `tight` verdict
-- [ ] Enter amount with `pulseAfter` between 30% and 60% → verify `think_twice` verdict
-- [ ] Enter amount with `pulseAfter` above 60% → verify `go_for_it` verdict
-- [ ] Enter amount with a category → verify budget remaining shown correctly
-- [ ] Enter amount that exceeds category budget → verify `think_twice` fires even if Pulse is healthy
-- [ ] Verify savings goal delay is calculated (or gracefully absent if no goals)
-- [ ] Verify Pulse endpoint still returns identical data after refactor
-- [ ] Unconfirmed patterns panel shows only non-subscription, non-dismissed merchants
-- [ ] "Add to Subscriptions" pre-fills subscription form correctly
-- [ ] "Not recurring" / dismiss → pattern disappears immediately, doesn't reappear on refresh
-- [ ] "Mark as recurring" on transaction row opens subscription form pre-filled
-- [ ] After confirming subscription from "Mark as recurring", pattern auto-dismissed
-- [ ] Dashboard nudge appears when `unconfirmedCount > 0`
-- [ ] Dashboard nudge disappears after all patterns confirmed or dismissed
-- [ ] Clicking nudge navigates to `/subscriptions?review=recurring`
-- [ ] Subscriptions page auto-scrolls to unconfirmed panel when `?review=recurring`
-- [ ] Impulse check modal accessible from dashboard Pulse card
-- [ ] Impulse check modal accessible from sidebar nav
-- [ ] Impulse check modal accessible from mobile "More" sheet
-- [ ] Responsive layout check (modal on mobile — full-width, stacked)
-- [ ] All existing subscription, transaction, and Pulse functionality unaffected
+**Verify:** Full build → run → health check → database persistence → sync cron.
+
+### Step 6: Testing + Polish
+- [ ] Monthly debrief shows correct spending totals for current month
+- [ ] Monthly debrief shows correct spending totals for previous months
+- [ ] Month navigation works (previous/next) with boundary at current month
+- [ ] Insights generated correctly: spending down = win, over-budget = heads_up
+- [ ] Debt section hidden when user has no credit cards
+- [ ] Savings section hidden when user has no buckets
+- [ ] Subscriptions section hidden when user has none
+- [ ] Empty month state shown when no transactions exist
+- [ ] Debrief modal accessible from dashboard trigger
+- [ ] Debrief modal accessible from desktop finance nav
+- [ ] Debrief modal accessible from mobile "More" sheet
+- [ ] `/api/health` returns 200 with database connected
+- [ ] Error page renders for 404 routes
+- [ ] Error page renders for 500 errors
+- [ ] Error page "Back to Dashboard" works
+- [ ] Loading skeletons consistent across all pages
+- [ ] Error toasts appear on failed mutations
+- [ ] Docker image builds successfully
+- [ ] Container starts and serves on port 3000
+- [ ] SQLite database persists across container restarts
+- [ ] Auto-migrations run on first container start
+- [ ] Sync cron runs inside container
+- [ ] Health check passes in Docker
+- [ ] Responsive layout check (debrief modal on mobile)
+- [ ] All existing functionality unaffected
 
 ---
 
-## Definition of Done (Phase 8)
+## Definition of Done (Phase 9)
 
-- [ ] `dismissed_patterns` table created with migration
-- [ ] Pulse calculation extracted to `server/utils/pulse.ts` — shared by pulse endpoint and impulse check
-- [ ] Existing Pulse endpoint returns identical data after refactor
-- [ ] `POST /api/impulse/check` returns verdict, pulse before/after, budget impact, savings goal impact
-- [ ] Verdict thresholds are correct: `not_now` → `tight` → `think_twice` → `go_for_it`
-- [ ] Verdict tone is warm and non-judgmental across all four states
-- [ ] Impulse check modal accessible from dashboard, sidebar, and mobile nav
-- [ ] Modal has amount input, optional description, optional category dropdown
-- [ ] Result panel shows verdict badge, pulse before/after, budget bar, savings impact
-- [ ] Recurring detection logic extracted to `detectRecurringPatterns()` in subscriptions utils
-- [ ] `GET /api/subscriptions/unconfirmed` returns patterns excluding confirmed + dismissed
-- [ ] `POST /api/subscriptions/dismiss-pattern` stores normalized merchant dismissal
-- [ ] `GET /api/subscriptions/summary` includes `unconfirmedCount`
-- [ ] Unconfirmed recurring patterns panel on subscriptions page with confirm + dismiss actions
-- [ ] "Add to Subscriptions" from unconfirmed panel pre-fills subscription form
-- [ ] "Mark as recurring" action on transaction rows pre-fills subscription form
-- [ ] Dashboard shows nudge when unconfirmed patterns exist, links to subscriptions page
-- [ ] All existing subscription, transaction, and Pulse functionality unaffected
-- [ ] Solo users (no subscriptions, no patterns) see no errors or empty panels
+- [ ] `GET /api/debrief/monthly` returns full month-in-review with spending, categories, insights
+- [ ] Month navigation (previous/next) works with correct data per month
+- [ ] Insights generated automatically: wins celebrated, concerns flagged gently, neutrals noted
+- [ ] Monthly debrief modal accessible from dashboard, finance nav, and mobile nav
+- [ ] Modal shows spending overview, top categories, budget accuracy, debt/savings/subscriptions (conditional)
+- [ ] Empty month and loading states handled gracefully
+- [ ] `GET /api/health` endpoint created for container readiness
+- [ ] `app/error.vue` handles 404 and 500 with warm, branded messaging
+- [ ] Loading skeletons consistent across all pages
+- [ ] Error toasts on failed mutations across all pages
+- [ ] `Dockerfile` with multi-stage build, non-root user, health check
+- [ ] `docker-compose.yml` with persistent volume for SQLite
+- [ ] `.dockerignore` and `.env.example` created
+- [ ] Container builds, starts, serves, and persists data across restarts
+- [ ] Auto-migrations and sync cron work inside container
+- [ ] All existing functionality (Pulse, impulse check, budgets, debt, savings, subscriptions, household) unaffected
