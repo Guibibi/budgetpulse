@@ -94,6 +94,81 @@
   transform: translateY(-1px);
 }
 
+/* Shared settings surfaces used across page-level sections/components */
+.settings-section {
+  padding: clamp(0.68rem, 0.95vw, 0.86rem);
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 15%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 80%, black);
+  display: grid;
+  gap: 0.54rem;
+  scroll-margin-top: 4.8rem;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.settings-section:hover {
+  border-color: color-mix(in oklch, var(--color-primary-400) 26%, var(--color-gray-300));
+  background: color-mix(in oklch, var(--color-gray-900) 76%, black);
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.section-kicker {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-300));
+}
+
+.section-title {
+  margin: 0.18rem 0 0;
+  font-size: clamp(1rem, 1.1vw, 1.14rem);
+  line-height: 1.25;
+}
+
+.section-copy {
+  margin: 0.24rem 0 0;
+  max-width: 60ch;
+  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
+  font-size: 0.82rem;
+}
+
+.settings-card {
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
+}
+
+.settings-card [data-slot='header'] {
+  padding: 0.62rem 0.72rem;
+}
+
+.settings-card [data-slot='body'] {
+  padding: 0.66rem 0.72rem;
+}
+
+.settings-card [data-slot='footer'] {
+  padding: 0.56rem 0.72rem;
+}
+
+.settings-table-shell {
+  overflow-x: auto;
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
+}
+
+.settings-table-shell table {
+  min-width: 46rem;
+}
+
 [data-slot='content'].bp-modal-form {
   width: min(94vw, 54rem);
   border-radius: 1rem;
@@ -153,6 +228,14 @@
 @media (max-width: 47.99rem) {
   .bp-page-shell {
     padding-inline: 0.45rem;
+  }
+
+  .settings-section {
+    padding: 0.72rem;
+  }
+
+  .section-copy {
+    font-size: 0.84rem;
   }
 }
 

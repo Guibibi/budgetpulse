@@ -33,58 +33,15 @@
     </nav>
 
     <div class="settings-sections">
-      <!-- Accounts Section -->
-      <section id="accounts" class="settings-section">
-        <div class="section-header">
-          <div>
-            <p class="section-kicker">Money sources</p>
-            <h2 class="section-title">Accounts</h2>
-            <p class="section-copy">Add the checking, savings, and credit accounts your budget depends on.</p>
-          </div>
-          <UButton icon="i-heroicons-plus" size="sm" @click="openAddModal">Add Account</UButton>
-        </div>
-
-        <UCard v-if="accounts.length === 0" class="settings-card">
-          <p class="py-3 text-center text-gray-500">No accounts yet. Add your first account to get started.</p>
-        </UCard>
-
-        <div v-else class="settings-table-shell">
-          <UTable :data="accountRows" :columns="columns">
-            <template #balance-cell="{ row }">
-              <span>{{ formatDollars(row.original.balance) }}</span>
-            </template>
-            <template #creditLimit-cell="{ row }">
-              <span>{{ row.original.creditLimit != null ? formatDollars(row.original.creditLimit) : '—' }}</span>
-            </template>
-            <template #interestRate-cell="{ row }">
-              <span>{{ row.original.interestRate != null ? `${row.original.interestRate.toFixed(2)}%` : '—' }}</span>
-            </template>
-            <template #actions-cell="{ row }">
-              <div class="flex gap-2">
-                <UButton
-                  size="xs"
-                  variant="outline"
-                  icon="i-heroicons-pencil"
-                  :disabled="!row.original.isOwn"
-                  @click="openEditModal(row.original)"
-                >
-                  Edit
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="error"
-                  variant="outline"
-                  icon="i-heroicons-trash"
-                  :disabled="!row.original.isOwn"
-                  @click="confirmDelete(row.original)"
-                >
-                  Delete
-                </UButton>
-              </div>
-            </template>
-          </UTable>
-        </div>
-      </section>
+      <SettingsAccountsSection
+        :accounts="accounts"
+        :account-rows="accountRows"
+        :columns="columns"
+        :format-dollars="formatDollars"
+        @add="openAddModal"
+        @edit="openEditModal"
+        @delete="confirmDelete"
+      />
 
       <!-- Household Section -->
       <section id="household" class="settings-section">
@@ -822,47 +779,18 @@
       </UCard>
     </section>
 
-    <!-- Categorization Rules Section -->
-    <section id="rules" class="settings-section">
-      <div class="section-header">
-        <div>
-          <p class="section-kicker">Automation</p>
-          <h2 class="section-title">Auto-Categorization Rules</h2>
-          <p class="section-copy">Create keyword rules that automatically categorize synced transactions.</p>
-        </div>
-      </div>
-      <p class="text-sm text-gray-500 mb-3">When a transaction description matches a rule pattern, it will be categorized automatically during sync.</p>
-
-      <UCard class="settings-card">
-        <UTable v-if="categorizationRules.length > 0" :data="categorizationRules" :columns="rulesColumns">
-          <template #actions-cell="{ row }">
-            <UButton size="xs" color="error" variant="outline" icon="i-heroicons-trash" @click="deleteRule(row.original.id)">
-              Delete
-            </UButton>
-          </template>
-        </UTable>
-        <p v-else class="py-3 text-center text-sm text-gray-500">No rules yet. Add one below.</p>
-
-        <!-- Add rule form -->
-        <div class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
-          <div class="flex flex-wrap items-end gap-3">
-            <UFormField label="Pattern" class="flex-1 min-w-40">
-              <UInput v-model="newRule.pattern" size="sm" placeholder="e.g. STARBUCKS" />
-            </UFormField>
-            <UFormField label="Category" class="flex-1 min-w-40">
-              <USelect
-                v-model="newRule.categoryId"
-                size="sm"
-                :items="categorySelectOptions"
-                placeholder="Select category"
-              />
-            </UFormField>
-            <UButton size="sm" :loading="addingRule" @click="addRule">Save Rule</UButton>
-          </div>
-          <p v-if="ruleError" class="text-red-500 text-sm mt-2">{{ ruleError }}</p>
-        </div>
-      </UCard>
-    </section>
+    <SettingsRulesSection
+      :categorization-rules="categorizationRules"
+      :rules-columns="rulesColumns"
+      :new-rule="newRule"
+      :category-select-options="categorySelectOptions"
+      :adding-rule="addingRule"
+      :rule-error="ruleError"
+      @delete-rule="deleteRule"
+      @update-pattern="newRule.pattern = $event"
+      @update-category-id="newRule.categoryId = $event"
+      @add-rule="addRule"
+    />
 
     <UModal v-model:open="showCategoryModal" :title="editingCategoryId ? 'Edit Category' : 'Add Category'" class="bp-modal-form">
       <template #body>
@@ -2332,69 +2260,6 @@ watch(
   gap: clamp(0.68rem, 0.95vw, 0.9rem);
 }
 
-.settings-section {
-  padding: clamp(0.68rem, 0.95vw, 0.86rem);
-  border-radius: 1rem;
-  border: 1px solid color-mix(in oklch, var(--color-gray-300) 15%, transparent);
-  background: color-mix(in oklch, var(--color-gray-900) 80%, black);
-  display: grid;
-  gap: 0.54rem;
-  scroll-margin-top: 4.8rem;
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-
-.settings-section:hover {
-  border-color: color-mix(in oklch, var(--color-primary-400) 26%, var(--color-gray-300));
-  background: color-mix(in oklch, var(--color-gray-900) 76%, black);
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.7rem;
-  align-items: flex-start;
-  flex-wrap: wrap;
-}
-
-.section-kicker {
-  margin: 0;
-  font-size: 0.68rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-300));
-}
-
-.section-title {
-  margin: 0.18rem 0 0;
-  font-size: clamp(1rem, 1.1vw, 1.14rem);
-  line-height: 1.25;
-}
-
-.section-copy {
-  margin: 0.24rem 0 0;
-  max-width: 60ch;
-  color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
-  font-size: 0.82rem;
-}
-
-.settings-card {
-  border-radius: 0.95rem;
-  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
-  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
-}
-
-.settings-card :deep([data-slot='header']) {
-  padding: 0.62rem 0.72rem;
-}
-
-.settings-card :deep([data-slot='body']) {
-  padding: 0.66rem 0.72rem;
-}
-
-.settings-card :deep([data-slot='footer']) {
-  padding: 0.56rem 0.72rem;
-}
-
 .sync-workspace-card {
   position: relative;
   overflow: hidden;
@@ -2944,17 +2809,6 @@ watch(
   color: color-mix(in oklch, var(--color-gray-400) 90%, var(--color-primary-200));
 }
 
-.settings-table-shell {
-  overflow-x: auto;
-  border-radius: 0.95rem;
-  border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
-  background: color-mix(in oklch, var(--color-gray-900) 72%, black);
-}
-
-.settings-table-shell :deep(table) {
-  min-width: 46rem;
-}
-
 .settings-page :deep(.text-gray-500) {
   color: color-mix(in oklch, var(--color-gray-400) 88%, var(--color-primary-200));
 }
@@ -3165,16 +3019,8 @@ watch(
     padding-inline: 0.6rem;
   }
 
-  .settings-section {
-    padding: 0.72rem;
-  }
-
   .settings-nav {
     top: 0.4rem;
-  }
-
-  .section-copy {
-    font-size: 0.84rem;
   }
 
   .sync-mapping-row {
