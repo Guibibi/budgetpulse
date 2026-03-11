@@ -8,7 +8,7 @@ useHead({
   <div>
     <NuxtRouteAnnouncer />
     <NuxtLayout>
-      <NuxtPage />
+      <NuxtPage :transition="{ name: 'bp-page', mode: 'out-in' }" />
     </NuxtLayout>
   </div>
 </template>

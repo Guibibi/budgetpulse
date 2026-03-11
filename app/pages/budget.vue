@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import { Bar } from 'vue-chartjs'
-import {
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  Legend,
-  LinearScale,
-  Tooltip,
-} from 'chart.js'
-
 definePageMeta({ middleware: 'auth', layout: 'default', title: 'Budget' })
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
+const BudgetTrendChart = defineAsyncComponent(
+  () => import('~/components/charts/BudgetTrendChart.client.vue'),
+)
 
 interface BudgetCategory {
   id: string
@@ -492,7 +484,7 @@ onMounted(() => {
       <div v-else-if="history.length === 0" class="text-sm text-gray-400">Need more history before we can show a trend.</div>
       <ClientOnly v-else>
         <div class="h-72">
-          <Bar :data="chartData" :options="chartOptions" />
+          <BudgetTrendChart :data="chartData" :options="chartOptions" />
         </div>
       </ClientOnly>
     </UCard>

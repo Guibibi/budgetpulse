@@ -74,6 +74,7 @@ interface SubscriptionSummaryResponse {
   flaggedCount: number
   staleCount: number
   cancelledCount: number
+  unconfirmedCount: number
   topSubscriptions: Array<{
     id: string
     name: string
@@ -105,15 +106,39 @@ const { data: debtSummary, pending: debtPending } = useFetch<DebtOverviewSummary
 const { data: savingsSummary, pending: savingsPending } = useFetch<SavingsSummaryResponse>('/api/savings/summary')
 const { data: subscriptionsSummary, pending: subscriptionsPending } = useFetch<SubscriptionSummaryResponse>('/api/subscriptions/summary')
 const { hasPartner, fetchHousehold } = useHousehold()
+const impulseCheck = useImpulse()
 const {
   data: householdSummary,
   pending: householdPending,
   refresh: refreshHouseholdSummary,
 } = useFetch<HouseholdSummaryResponse>('/api/household/summary', { immediate: false })
 
+const LazyTransactionForm = defineAsyncComponent(() => import('~/components/TransactionForm.vue'))
 const showAddModal = ref(false)
-const { data: accountsData } = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts')
-const { data: categoriesData } = useFetch<{ id: string; name: string }[]>('/api/categories')
+const transactionFormLoading = ref(false)
+const {
+  data: accountsData,
+  execute: loadAccounts,
+} = useFetch<{ id: string; name: string; type: string }[]>('/api/accounts', { immediate: false })
+const {
+  data: categoriesData,
+  execute: loadCategories,
+} = useFetch<{ id: string; name: string }[]>('/api/categories', { immediate: false })
+
+async function openAddTransactionModal() {
+  showAddModal.value = true
+
+  if (accountsData.value && categoriesData.value) {
+    return
+  }
+
+  transactionFormLoading.value = true
+  try {
+    await Promise.all([loadAccounts(), loadCategories()])
+  } finally {
+    transactionFormLoading.value = false
+  }
+}
 
 async function handleAddTransaction(form: {
   description: string
@@ -145,10 +170,14 @@ const categoriesNearLimit = computed(() =>
 
 const showDebtSnapshot = computed(() => (debtSummary.value?.totalDebt ?? 0) > 0)
 const showSavingsSnapshot = computed(() => (savingsSummary.value?.activeBuckets ?? 0) > 0)
-const showSubscriptionsSnapshot = computed(() => (subscriptionsSummary.value?.activeCount ?? 0) > 0)
+const showSubscriptionsSnapshot = computed(() =>
+  (subscriptionsSummary.value?.activeCount ?? 0) > 0
+  || (subscriptionsSummary.value?.unconfirmedCount ?? 0) > 0,
+)
 const subscriptionsAttentionCount = computed(() =>
   (subscriptionsSummary.value?.flaggedCount ?? 0) + (subscriptionsSummary.value?.staleCount ?? 0),
 )
+const unconfirmedRecurringCount = computed(() => subscriptionsSummary.value?.unconfirmedCount ?? 0)
 const debtProgress = computed(() => {
   if (!debtSummary.value) return 0
   const baseline = Math.max(debtSummary.value.highestEverDebt, debtSummary.value.totalDebt)
@@ -185,7 +214,7 @@ onMounted(async () => {
 <template>
   <div class="bp-page-shell bp-page-shell--compact space-y-8">
     <!-- Pulse section -->
-    <div class="flex flex-col items-center pt-4 pb-2">
+    <div class="bp-motion-reveal flex flex-col items-center pt-4 pb-2" style="--bp-enter-delay: 20ms">
       <PulseNumber
         v-if="pulseData"
         :pulse="pulseData.pulse"
@@ -202,12 +231,22 @@ onMounted(async () => {
           <p class="text-gray-400 text-sm text-center px-4">Add a checking account in Settings to calculate your Pulse.</p>
         </div>
       </div>
+      <UButton
+        class="mt-4 bp-quiet-action"
+        color="primary"
+        variant="soft"
+        icon="i-heroicons-sparkles"
+        @click="impulseCheck.openModal()"
+      >
+        Impulse Check
+      </UButton>
     </div>
 
     <!-- Household snapshot -->
     <div
       v-if="hasPartner"
-      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      style="--bp-enter-delay: 90ms"
     >
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Household</h2>
@@ -235,7 +274,7 @@ onMounted(async () => {
     </div>
 
     <!-- Budget snapshot -->
-    <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4">
+    <div class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4" style="--bp-enter-delay: 130ms">
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Budget Snapshot</h2>
         <NuxtLink to="/budget" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
@@ -253,7 +292,7 @@ onMounted(async () => {
         <div
           v-for="category in categoriesNearLimit"
           :key="category.id"
-          class="py-2 flex items-center justify-between gap-2"
+          class="bp-inline-row py-2 flex items-center justify-between gap-2"
         >
           <p class="text-sm font-medium text-gray-900 dark:text-white">
             <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
@@ -272,7 +311,8 @@ onMounted(async () => {
     <!-- Savings snapshot -->
     <div
       v-if="showSavingsSnapshot"
-      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      style="--bp-enter-delay: 170ms"
     >
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Savings Goals</h2>
@@ -289,7 +329,7 @@ onMounted(async () => {
           <div
             v-for="bucket in savingsSummary.topBuckets"
             :key="bucket.id"
-            class="rounded-lg border border-gray-200 dark:border-gray-800 p-3"
+            class="bp-inline-row rounded-lg border border-gray-200 dark:border-gray-800 p-3"
           >
             <div class="flex items-center justify-between gap-2">
               <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
@@ -314,7 +354,8 @@ onMounted(async () => {
     <!-- Debt snapshot -->
     <div
       v-if="showDebtSnapshot"
-      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      style="--bp-enter-delay: 210ms"
     >
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Debt Snapshot</h2>
@@ -345,7 +386,8 @@ onMounted(async () => {
     <!-- Subscriptions snapshot -->
     <div
       v-if="showSubscriptionsSnapshot"
-      class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      style="--bp-enter-delay: 250ms"
     >
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Subscriptions</h2>
@@ -371,7 +413,7 @@ onMounted(async () => {
           <div
             v-for="subscription in subscriptionsSummary.topSubscriptions.slice(0, 3)"
             :key="subscription.id"
-            class="rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2 flex items-center justify-between gap-2"
+            class="bp-inline-row rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2 flex items-center justify-between gap-2"
           >
             <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ subscription.name }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
@@ -379,22 +421,31 @@ onMounted(async () => {
             </p>
           </div>
         </div>
+
+        <NuxtLink
+          v-if="unconfirmedRecurringCount > 0"
+          to="/subscriptions?review=recurring"
+          class="bp-accent-notice block rounded-lg px-3 py-2 text-sm text-amber-100 transition-colors hover:text-amber-50"
+        >
+          ◈ {{ unconfirmedRecurringCount }} recurring pattern{{ unconfirmedRecurringCount === 1 ? '' : 's' }} detected. Review now →
+        </NuxtLink>
       </div>
     </div>
 
     <!-- Quick action -->
-    <div class="flex justify-center">
+    <div class="bp-motion-reveal flex justify-center" style="--bp-enter-delay: 290ms">
       <UButton
+        class="bp-quick-action"
         size="lg"
         icon="i-heroicons-plus"
-        @click="showAddModal = true"
+        @click="openAddTransactionModal"
       >
         Add Transaction
       </UButton>
     </div>
 
     <!-- Recent transactions -->
-    <div>
+    <div class="bp-motion-reveal" style="--bp-enter-delay: 330ms">
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Recent Transactions</h2>
         <NuxtLink to="/transactions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
@@ -412,12 +463,12 @@ onMounted(async () => {
 
       <div
         v-else-if="txData?.transactions?.length"
-        class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800"
+        class="bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800"
       >
         <div
           v-for="tx in txData.transactions"
           :key="tx.id"
-          class="flex items-center justify-between px-4 py-3"
+          class="bp-transaction-row flex items-center justify-between px-4 py-3"
         >
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ tx.description }}</p>
@@ -435,7 +486,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-else class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-8 text-center">
+      <div v-else class="bp-snapshot-panel bp-empty-surface bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-8 text-center">
         <UIcon name="i-heroicons-banknotes" class="w-10 h-10 text-gray-300 dark:text-gray-700 mx-auto mb-2" />
         <p class="text-sm text-gray-500 dark:text-gray-400">No transactions yet</p>
         <p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Add your first transaction to start tracking your spending.</p>
@@ -445,7 +496,13 @@ onMounted(async () => {
     <!-- Add Transaction Modal -->
     <UModal v-model:open="showAddModal" title="Add Transaction" class="bp-modal-form">
       <template #body>
-        <TransactionForm
+        <div v-if="transactionFormLoading" class="space-y-3 py-2">
+          <div class="h-10 animate-pulse rounded bg-gray-800/80" />
+          <div class="h-10 animate-pulse rounded bg-gray-800/80" />
+          <div class="h-10 animate-pulse rounded bg-gray-800/80" />
+        </div>
+        <LazyTransactionForm
+          v-else
           :accounts="accountsData ?? []"
           :categories="categoriesData ?? []"
           @submit="handleAddTransaction"
@@ -455,3 +512,90 @@ onMounted(async () => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.bp-motion-reveal {
+  opacity: 0;
+  transform: translateY(0.75rem);
+  animation: bp-dashboard-reveal 560ms var(--bp-ease-out-expo) forwards;
+  animation-delay: var(--bp-enter-delay, 0ms);
+}
+
+.bp-snapshot-panel {
+  border-left-width: 2px;
+  border-left-color: color-mix(in oklch, var(--color-primary-500) 68%, var(--color-gray-300) 32%);
+  transition:
+    transform 220ms var(--bp-ease-out-quint),
+    border-color 220ms var(--bp-ease-out-quint),
+    box-shadow 220ms var(--bp-ease-out-quint);
+}
+
+.bp-inline-row {
+  border-radius: 0.7rem;
+  transition:
+    transform 180ms var(--bp-ease-out-quart),
+    background-color 180ms var(--bp-ease-out-quart);
+}
+
+.bp-transaction-row {
+  transition:
+    transform 180ms var(--bp-ease-out-quart),
+    background-color 180ms var(--bp-ease-out-quart);
+}
+
+.bp-quiet-action,
+.bp-quick-action {
+  transition:
+    transform 160ms var(--bp-ease-out-quint),
+    box-shadow 180ms var(--bp-ease-out-quint);
+}
+
+.bp-empty-surface {
+  border-left-color: color-mix(in oklch, var(--color-gray-300) 46%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bp-snapshot-panel:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in oklch, var(--color-primary-400) 40%, var(--color-gray-300));
+    box-shadow: 0 18px 32px -26px color-mix(in oklch, black 82%, var(--color-primary-800));
+  }
+
+  .bp-inline-row:hover,
+  .bp-transaction-row:hover {
+    transform: translateX(0.15rem);
+    background: color-mix(in oklch, var(--color-primary-900) 16%, transparent);
+  }
+
+  .bp-quiet-action:hover,
+  .bp-quick-action:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 12px 24px -18px color-mix(in oklch, black 74%, var(--color-primary-700));
+  }
+
+  .bp-quiet-action:active,
+  .bp-quick-action:active {
+    transform: scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-motion-reveal {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+}
+
+@keyframes bp-dashboard-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+</style>

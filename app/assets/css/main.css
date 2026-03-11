@@ -23,6 +23,25 @@
   --color-gray-950: oklch(12%   0.013 56);   /* warm abyss — ~#130d09 */
 }
 
+:root {
+  --bp-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --bp-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --bp-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bp-page-enter-active,
+.bp-page-leave-active {
+  transition:
+    opacity 300ms var(--bp-ease-out-quint),
+    transform 300ms var(--bp-ease-out-quint);
+}
+
+.bp-page-enter-from,
+.bp-page-leave-to {
+  opacity: 0;
+  transform: translateY(0.45rem);
+}
+
 .bp-surface-panel {
   border-radius: 1rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
@@ -147,5 +166,20 @@
 @media (max-width: 47.99rem) {
   .bp-page-shell {
     padding-inline: 0.45rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

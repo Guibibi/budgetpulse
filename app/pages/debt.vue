@@ -1,20 +1,11 @@
 <script setup lang="ts">
-import { Line } from 'vue-chartjs'
 import { parseDate, type DateValue } from '@internationalized/date'
-import {
-  CategoryScale,
-  Chart as ChartJS,
-  Filler,
-  Legend,
-  LineElement,
-  LinearScale,
-  PointElement,
-  Tooltip,
-} from 'chart.js'
 
 definePageMeta({ middleware: 'auth', layout: 'default', title: 'Debt' })
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend, Filler)
+const DebtTimelineChart = defineAsyncComponent(
+  () => import('~/components/charts/DebtTimelineChart.client.vue'),
+)
 
 type DebtStrategy = 'avalanche' | 'snowball'
 type SimulatorMode = 'payment' | 'targetDate'
@@ -718,7 +709,7 @@ onBeforeUnmount(() => {
 
           <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
             <div class="h-60">
-              <Line v-if="chartData" :data="chartData" :options="chartOptions" />
+              <DebtTimelineChart v-if="chartData" :data="chartData" :options="chartOptions" />
               <div v-else class="h-full flex items-center justify-center text-sm text-gray-500 dark:text-gray-400">
                 Run a simulation to see timeline.
               </div>

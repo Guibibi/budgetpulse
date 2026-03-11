@@ -1,7 +1,11 @@
-import { eq, or } from 'drizzle-orm'
-import { subscriptions, users } from '../../database/schema'
+import { and, eq, ne, or } from 'drizzle-orm'
+import { accounts, dismissedPatterns, subscriptions, users } from '../../database/schema'
 import { useDB } from '../../utils/db'
-import { reconcileStaleSubscriptionStatuses } from '../../utils/subscriptions'
+import {
+  detectRecurringPatterns,
+  namesLikelyMatch,
+  reconcileStaleSubscriptionStatuses,
+} from '../../utils/subscriptions'
 
 function toDollars(cents: number) {
   return Math.round(cents) / 100
@@ -63,6 +67,56 @@ export default defineEventHandler(async (event) => {
       annualCost: toDollars(sub.annualCost),
     }))
 
+  const accountRows = dbUser?.householdId
+    ? await db
+        .select({
+          id: accounts.id,
+          userId: accounts.userId,
+          visibility: accounts.visibility,
+        })
+        .from(accounts)
+        .where(
+          or(
+            eq(accounts.userId, sessionUser.id),
+            and(
+              eq(accounts.householdId, dbUser.householdId),
+              ne(accounts.visibility, 'private'),
+            ),
+          ),
+        )
+    : await db
+        .select({
+          id: accounts.id,
+          userId: accounts.userId,
+          visibility: accounts.visibility,
+        })
+        .from(accounts)
+        .where(eq(accounts.userId, sessionUser.id))
+
+  const transactionVisibleAccountIds = accountRows
+    .filter(account => account.userId === sessionUser.id || account.visibility !== 'balance_only')
+    .map(account => account.id)
+
+  const patterns = await detectRecurringPatterns(db, sessionUser.id, transactionVisibleAccountIds)
+
+  const dismissedRows = await db
+    .select({ merchantName: dismissedPatterns.merchantName })
+    .from(dismissedPatterns)
+    .where(eq(dismissedPatterns.userId, sessionUser.id))
+
+  const confirmedNames = rows.map(row => row.name)
+  const dismissedNames = dismissedRows.map(row => row.merchantName)
+
+  const unconfirmedCount = patterns.filter((pattern) => {
+    const isConfirmed = confirmedNames.some(name => namesLikelyMatch(name, pattern.merchantName))
+    if (isConfirmed) return false
+
+    const isDismissed = dismissedNames.some(name => namesLikelyMatch(name, pattern.merchantName))
+    if (isDismissed) return false
+
+    return true
+  }).length
+
   return {
     totalMonthly: roundCurrency(totalMonthly),
     totalAnnual: toDollars(totalAnnualCents),
@@ -70,6 +124,7 @@ export default defineEventHandler(async (event) => {
     flaggedCount,
     staleCount,
     cancelledCount,
+    unconfirmedCount,
     topSubscriptions,
   }
 })

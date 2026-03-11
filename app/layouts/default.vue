@@ -2,6 +2,7 @@
 const { user, logout } = useAuth()
 const { hasPartner, fetchHousehold } = useHousehold()
 const route = useRoute()
+const impulseCheck = useImpulse()
 
 interface NavItem {
   label: string
@@ -70,6 +71,11 @@ async function handleLogout() {
 
 function closeMobileMenu() {
   mobileMenuOpen.value = false
+}
+
+function openImpulseCheck() {
+  mobileMenuOpen.value = false
+  impulseCheck.openModal()
 }
 
 watch(
@@ -153,6 +159,10 @@ onMounted(async () => {
             <UIcon :name="link.icon" class="h-3.5 w-3.5" />
             {{ link.label }}
           </NuxtLink>
+          <button type="button" class="bp-secondary-link bp-secondary-action" @click="openImpulseCheck">
+            <UIcon name="i-heroicons-sparkles" class="h-3.5 w-3.5" />
+            Impulse Check
+          </button>
         </nav>
       </div>
     </header>
@@ -198,6 +208,10 @@ onMounted(async () => {
               <UIcon :name="link.icon" class="h-4 w-4" />
               {{ link.label }}
             </NuxtLink>
+            <button type="button" class="bp-mobile-sheet-link bp-mobile-sheet-action" @click="openImpulseCheck">
+              <UIcon name="i-heroicons-sparkles" class="h-4 w-4" />
+              Impulse Check
+            </button>
           </div>
           <UButton
             color="neutral"
@@ -211,6 +225,8 @@ onMounted(async () => {
         </section>
       </div>
     </transition>
+
+    <ImpulseCheck />
   </div>
 </template>
 
@@ -346,6 +362,11 @@ onMounted(async () => {
   background: color-mix(in oklch, var(--color-primary-900) 24%, var(--color-gray-900));
 }
 
+.bp-secondary-action {
+  border: 0;
+  cursor: pointer;
+}
+
 .bp-user-cluster {
   display: inline-flex;
   align-items: center;
@@ -476,6 +497,12 @@ onMounted(async () => {
 .bp-mobile-sheet-link[data-active='true'] {
   border-color: color-mix(in oklch, var(--color-primary-400) 44%, var(--color-gray-300));
   color: color-mix(in oklch, var(--color-primary-200) 82%, var(--color-gray-100));
+}
+
+.bp-mobile-sheet-action {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
 }
 
 .bp-sheet-enter-active,

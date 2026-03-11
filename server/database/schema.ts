@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, real, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 // ─── Users ───────────────────────────────────────────────────────────────────
 
@@ -141,6 +141,17 @@ export const subscriptions = sqliteTable('subscriptions', {
   createdAt: text('created_at').notNull(),
 })
 
+// ─── Dismissed Recurring Patterns ────────────────────────────────────────────
+
+export const dismissedPatterns = sqliteTable('dismissed_patterns', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id),
+  merchantName: text('merchant_name').notNull(),
+  createdAt: text('created_at').notNull(),
+}, table => ({
+  userMerchantUnique: uniqueIndex('dismissed_patterns_user_merchant_unique').on(table.userId, table.merchantName),
+}))
+
 // ─── Savings Buckets ──────────────────────────────────────────────────────────
 
 export const savingsBuckets = sqliteTable('savings_buckets', {
@@ -210,6 +221,7 @@ export type Category = typeof categories.$inferSelect
 export type NewCategory = typeof categories.$inferInsert
 export type RecurringExpense = typeof recurringExpenses.$inferSelect
 export type Subscription = typeof subscriptions.$inferSelect
+export type DismissedPattern = typeof dismissedPatterns.$inferSelect
 export type SavingsBucket = typeof savingsBuckets.$inferSelect
 export type SavingsTransaction = typeof savingsTransactions.$inferSelect
 export type AllocationRule = typeof allocationRules.$inferSelect

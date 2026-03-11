@@ -52,13 +52,32 @@ interface DetectionSuggestion {
   accountName: string
 }
 
+interface UnconfirmedPattern {
+  merchantName: string
+  estimatedAmount: number
+  estimatedFrequency: 'monthly' | 'yearly' | 'weekly' | 'irregular'
+  occurrences: number
+  confidence: number
+  lastSeen: string
+  sampleTransactionIds: string[]
+  accountId: string
+  accountName: string
+}
+
 const toast = useToast()
+const route = useRoute()
 const NO_ACCOUNT_VALUE = '__no_account__'
 const NO_CATEGORY_VALUE = '__no_category__'
 
 const loading = ref(true)
 const errorMessage = ref('')
 const subscriptions = ref<SubscriptionResponse[]>([])
+const unconfirmedPatterns = ref<UnconfirmedPattern[]>([])
+const unconfirmedLoading = ref(true)
+const unconfirmedError = ref('')
+const dismissingUnconfirmedKeys = ref<string[]>([])
+const recurringReviewSectionRef = ref<HTMLElement | null>(null)
+const recurringReviewHighlight = ref(false)
 
 const createOpen = ref(false)
 const creating = ref(false)
@@ -226,6 +245,21 @@ function suggestionKey(suggestion: DetectionSuggestion) {
   return `${suggestion.merchantName}::${suggestion.accountId}::${suggestion.frequency}::${suggestion.amount}`
 }
 
+function unconfirmedPatternKey(pattern: UnconfirmedPattern) {
+  return `${pattern.merchantName}::${pattern.accountId}`
+}
+
+function isUnconfirmedPatternDismissing(pattern: UnconfirmedPattern) {
+  return dismissingUnconfirmedKeys.value.includes(unconfirmedPatternKey(pattern))
+}
+
+function frequencyText(value: 'monthly' | 'yearly' | 'weekly' | 'irregular') {
+  if (value === 'weekly') return 'week'
+  if (value === 'yearly') return 'year'
+  if (value === 'irregular') return 'irregular'
+  return 'month'
+}
+
 function isSuggestionConfirming(suggestion: DetectionSuggestion) {
   return confirmingSuggestionKeys.value.includes(suggestionKey(suggestion))
 }
@@ -311,6 +345,57 @@ async function loadSubscriptions() {
   }
 }
 
+async function loadUnconfirmedPatterns() {
+  unconfirmedLoading.value = true
+  unconfirmedError.value = ''
+
+  try {
+    const response = await $fetch<{ patterns: UnconfirmedPattern[] }>('/api/subscriptions/unconfirmed')
+    unconfirmedPatterns.value = response.patterns
+  } catch (error: unknown) {
+    const e = error as { data?: { statusMessage?: string } }
+    unconfirmedError.value = e?.data?.statusMessage ?? 'Could not load recurring review suggestions right now.'
+    unconfirmedPatterns.value = []
+  } finally {
+    unconfirmedLoading.value = false
+  }
+}
+
+async function dismissUnconfirmedPattern(pattern: UnconfirmedPattern) {
+  const key = unconfirmedPatternKey(pattern)
+  if (dismissingUnconfirmedKeys.value.includes(key)) return
+
+  dismissingUnconfirmedKeys.value = [...dismissingUnconfirmedKeys.value, key]
+  const previous = unconfirmedPatterns.value
+  unconfirmedPatterns.value = unconfirmedPatterns.value.filter(item => unconfirmedPatternKey(item) !== key)
+
+  try {
+    await $fetch('/api/subscriptions/dismiss-pattern', {
+      method: 'POST',
+      body: { merchantName: pattern.merchantName },
+    })
+  } catch {
+    unconfirmedPatterns.value = previous
+    toast.add({ title: `Could not dismiss ${pattern.merchantName}.`, color: 'error' })
+  } finally {
+    dismissingUnconfirmedKeys.value = dismissingUnconfirmedKeys.value.filter(item => item !== key)
+  }
+}
+
+function prefillCreateFromUnconfirmed(pattern: UnconfirmedPattern) {
+  createError.value = ''
+  createForm.value = {
+    name: pattern.merchantName,
+    amount: pattern.estimatedAmount,
+    frequency: pattern.estimatedFrequency === 'irregular' ? 'monthly' : pattern.estimatedFrequency,
+    accountId: pattern.accountId,
+    categoryId: NO_CATEGORY_VALUE,
+    nextBilling: '',
+    notes: '',
+  }
+  createOpen.value = true
+}
+
 async function createSubscription() {
   if (!createForm.value.name.trim()) {
     createError.value = 'Enter a subscription name.'
@@ -341,7 +426,10 @@ async function createSubscription() {
 
     createOpen.value = false
     resetCreateForm()
-    await loadSubscriptions()
+    await Promise.all([
+      loadSubscriptions(),
+      loadUnconfirmedPatterns(),
+    ])
     toast.add({ title: 'Subscription added' })
   } catch (error: unknown) {
     const e = error as { data?: { statusMessage?: string } }
@@ -525,8 +613,48 @@ async function confirmSuggestion(suggestion: DetectionSuggestion) {
   }
 }
 
+let reviewHighlightTimeout: ReturnType<typeof setTimeout> | null = null
+
+async function revealRecurringReviewIfRequested() {
+  if (route.query.review !== 'recurring' || unconfirmedPatterns.value.length === 0) return
+
+  await nextTick()
+  recurringReviewSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  recurringReviewHighlight.value = true
+
+  if (reviewHighlightTimeout) {
+    clearTimeout(reviewHighlightTimeout)
+  }
+
+  reviewHighlightTimeout = setTimeout(() => {
+    recurringReviewHighlight.value = false
+  }, 1800)
+}
+
+watch(
+  () => route.query.review,
+  () => {
+    revealRecurringReviewIfRequested()
+  },
+)
+
+watch(
+  () => unconfirmedPatterns.value.length,
+  () => {
+    revealRecurringReviewIfRequested()
+  },
+)
+
 onMounted(() => {
   loadSubscriptions()
+  loadUnconfirmedPatterns()
+  revealRecurringReviewIfRequested()
+})
+
+onBeforeUnmount(() => {
+  if (reviewHighlightTimeout) {
+    clearTimeout(reviewHighlightTimeout)
+  }
 })
 </script>
 
@@ -574,6 +702,65 @@ onMounted(() => {
           <p class="bp-metric-label">Needs Attention</p>
           <p class="bp-metric-value text-amber-300">{{ attentionCount }}</p>
         </div>
+      </div>
+    </section>
+
+    <section
+      v-if="unconfirmedLoading || unconfirmedError || unconfirmedPatterns.length > 0"
+      ref="recurringReviewSectionRef"
+      class="bp-surface-panel bp-accent-rail p-4 sm:p-5"
+      :class="{ 'bp-review-highlight': recurringReviewHighlight }"
+    >
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold text-gray-100">Unconfirmed Recurring Patterns</h2>
+          <p class="text-xs text-gray-500">Potential repeats from recent transactions that still need your call.</p>
+        </div>
+        <UBadge color="warning" variant="soft">{{ unconfirmedPatterns.length }}</UBadge>
+      </div>
+
+      <div v-if="unconfirmedLoading" class="space-y-2">
+        <div v-for="item in 3" :key="item" class="h-22 animate-pulse rounded-lg bg-gray-800/70" />
+      </div>
+
+      <UAlert v-else-if="unconfirmedError" color="error" :description="unconfirmedError" />
+
+      <div v-else class="space-y-2">
+        <article
+          v-for="pattern in unconfirmedPatterns"
+          :key="unconfirmedPatternKey(pattern)"
+          class="rounded-lg border border-gray-700 bg-gray-900/50 p-3"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-sm font-semibold text-gray-100">{{ pattern.merchantName }}</p>
+              <p class="text-sm text-gray-300">
+                {{ formatMoney(pattern.estimatedAmount) }} / {{ frequencyText(pattern.estimatedFrequency) }}
+              </p>
+              <p class="text-xs text-gray-500">
+                {{ pattern.occurrences }} occurrences • Last seen {{ formatDate(pattern.lastSeen) }}
+              </p>
+            </div>
+            <UBadge :color="pattern.confidence >= 0.8 ? 'success' : 'warning'" variant="soft">
+              {{ Math.round(pattern.confidence * 100) }}%
+            </UBadge>
+          </div>
+
+          <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
+            <UButton size="xs" icon="i-heroicons-plus" @click="prefillCreateFromUnconfirmed(pattern)">
+              Add to Subscriptions
+            </UButton>
+            <UButton
+              size="xs"
+              variant="outline"
+              color="neutral"
+              :loading="isUnconfirmedPatternDismissing(pattern)"
+              @click="dismissUnconfirmedPattern(pattern)"
+            >
+              Dismiss
+            </UButton>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -891,3 +1078,20 @@ onMounted(() => {
     </UModal>
   </div>
 </template>
+
+<style scoped>
+.bp-review-highlight {
+  animation: bp-review-pulse 1.3s ease;
+}
+
+@keyframes bp-review-pulse {
+  0% {
+    border-left-color: color-mix(in oklch, var(--color-primary-200) 92%, white);
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-primary-500) 32%, transparent);
+  }
+  100% {
+    border-left-color: color-mix(in oklch, var(--color-primary-500) 72%, var(--color-gray-300) 28%);
+    box-shadow: 0 0 0 18px transparent;
+  }
+}
+</style>

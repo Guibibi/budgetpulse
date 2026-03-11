@@ -19,6 +19,15 @@ const props = defineProps<{
 }>()
 
 const showBreakdown = ref(false)
+const animatedPulse = ref(props.pulse)
+const pulseUpdated = ref(false)
+const prefersReducedMotion = ref(false)
+
+let animationFrameId: number | null = null
+let pulseUpdateTimeout: ReturnType<typeof setTimeout> | null = null
+let reduceMotionQuery: MediaQueryList | null = null
+
+const breakdownId = 'bp-pulse-breakdown'
 
 const color = computed(() => {
   if (props.pulse >= 500) return 'green'
@@ -44,53 +53,166 @@ const bgClasses = computed(() => ({
   red: 'bg-red-50 dark:bg-red-950/30',
 }[color.value]))
 
+const isBreakdownOpen = computed(() => showBreakdown.value && !props.loading)
+
+function easeOutQuint(value: number) {
+  return 1 - (1 - value) ** 5
+}
+
+function animatePulseValue(nextValue: number) {
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId)
+    animationFrameId = null
+  }
+
+  if (prefersReducedMotion.value) {
+    animatedPulse.value = nextValue
+    return
+  }
+
+  const startValue = animatedPulse.value
+  if (startValue === nextValue) {
+    animatedPulse.value = nextValue
+    return
+  }
+
+  const magnitude = Math.abs(nextValue - startValue)
+  const duration = Math.min(820, Math.max(340, 280 + magnitude * 0.6))
+  const startTime = performance.now()
+
+  const step = (timestamp: number) => {
+    const progress = Math.min((timestamp - startTime) / duration, 1)
+    const easedProgress = easeOutQuint(progress)
+    animatedPulse.value = Math.round(startValue + (nextValue - startValue) * easedProgress)
+
+    if (progress < 1) {
+      animationFrameId = requestAnimationFrame(step)
+      return
+    }
+
+    animatedPulse.value = nextValue
+    animationFrameId = null
+  }
+
+  animationFrameId = requestAnimationFrame(step)
+}
+
+function toggleBreakdown() {
+  if (props.loading) return
+  showBreakdown.value = !showBreakdown.value
+}
+
+function handleReducedMotionChange(event: MediaQueryListEvent) {
+  prefersReducedMotion.value = event.matches
+
+  if (event.matches) {
+    if (animationFrameId !== null) {
+      cancelAnimationFrame(animationFrameId)
+      animationFrameId = null
+    }
+    animatedPulse.value = props.pulse
+  }
+}
+
+watch(
+  () => props.pulse,
+  (nextValue) => {
+    animatePulseValue(nextValue)
+    pulseUpdated.value = true
+
+    if (pulseUpdateTimeout) {
+      clearTimeout(pulseUpdateTimeout)
+    }
+
+    pulseUpdateTimeout = setTimeout(() => {
+      pulseUpdated.value = false
+    }, 360)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => props.loading,
+  (isLoading) => {
+    if (isLoading) {
+      showBreakdown.value = false
+    }
+  },
+)
+
+onMounted(() => {
+  reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  prefersReducedMotion.value = reduceMotionQuery.matches
+  if (prefersReducedMotion.value) {
+    animatedPulse.value = props.pulse
+  }
+  reduceMotionQuery.addEventListener('change', handleReducedMotionChange)
+})
+
+onBeforeUnmount(() => {
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId)
+  }
+
+  if (pulseUpdateTimeout) {
+    clearTimeout(pulseUpdateTimeout)
+  }
+
+  if (reduceMotionQuery) {
+    reduceMotionQuery.removeEventListener('change', handleReducedMotionChange)
+  }
+})
+
 function formatMoney(value: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
 }
 </script>
 
 <template>
-  <div
-    class="flex flex-col items-center cursor-pointer select-none"
-    @click="showBreakdown = !showBreakdown"
-  >
-    <!-- Pulse circle -->
-    <div
-      class="relative flex flex-col items-center justify-center w-56 h-56 rounded-full ring-8 transition-all duration-300"
-      :class="[ringClasses, bgClasses]"
+  <div class="bp-pulse-root flex flex-col items-center select-none">
+    <button
+      type="button"
+      class="bp-pulse-toggle flex flex-col items-center"
+      :aria-expanded="isBreakdownOpen"
+      :aria-controls="breakdownId"
+      @click="toggleBreakdown"
     >
-      <p v-if="loading" class="text-4xl font-bold text-gray-300 dark:text-gray-700 animate-pulse">
-        $—
-      </p>
-      <template v-else>
-        <p class="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">
-          You can spend
+      <!-- Pulse circle -->
+      <div
+        class="bp-pulse-orb relative flex flex-col items-center justify-center w-56 h-56 rounded-full ring-8"
+        :class="[ringClasses, bgClasses]"
+      >
+        <span class="bp-pulse-halo" aria-hidden="true" />
+        <p v-if="loading" class="text-4xl font-bold text-gray-300 dark:text-gray-700 animate-pulse">
+          $—
         </p>
-        <p class="text-4xl font-black leading-none transition-colors" :class="colorClasses">
-          {{ formatMoney(pulse) }}
-        </p>
-        <p class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-2">
-          right now
-        </p>
-      </template>
-    </div>
+        <template v-else>
+          <p class="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">
+            You can spend
+          </p>
+          <p class="bp-pulse-value text-4xl font-black leading-none" :class="[colorClasses, { 'bp-pulse-value--updated': pulseUpdated }]">
+            {{ formatMoney(animatedPulse) }}
+          </p>
+          <p class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-2">
+            right now
+          </p>
+        </template>
+      </div>
 
-    <!-- Expand hint -->
-    <p class="mt-3 text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1">
-      <UIcon :name="showBreakdown ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-3 h-3" />
-      {{ showBreakdown ? 'Hide details' : 'See details' }}
-    </p>
+      <!-- Expand hint -->
+      <p class="mt-3 text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1">
+        <UIcon name="i-heroicons-chevron-down" class="w-3 h-3 bp-pulse-chevron" :class="{ 'bp-pulse-chevron--open': isBreakdownOpen }" />
+        {{ isBreakdownOpen ? 'Hide details' : 'See details' }}
+      </p>
+    </button>
 
     <!-- Breakdown -->
-    <Transition
-      enter-active-class="transition-all duration-300 ease-out"
-      enter-from-class="opacity-0 -translate-y-2"
-      enter-to-class="opacity-100 translate-y-0"
-      leave-active-class="transition-all duration-200 ease-in"
-      leave-from-class="opacity-100 translate-y-0"
-      leave-to-class="opacity-0 -translate-y-2"
+    <div
+      :id="breakdownId"
+      class="bp-breakdown-shell w-full max-w-xs"
+      :data-open="isBreakdownOpen"
     >
-      <div v-if="showBreakdown && !loading" class="mt-4 w-full max-w-xs">
+      <div class="bp-breakdown-inner">
         <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
           <div class="divide-y divide-gray-100 dark:divide-gray-800">
             <div class="flex justify-between items-center px-4 py-3">
@@ -149,6 +271,133 @@ function formatMoney(value: number) {
           </div>
         </div>
       </div>
-    </Transition>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.bp-pulse-root {
+  --bp-pulse-shadow: color-mix(in oklch, black 82%, var(--color-primary-800));
+}
+
+.bp-pulse-toggle {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.bp-pulse-toggle:focus-visible {
+  outline: none;
+}
+
+.bp-pulse-toggle:focus-visible .bp-pulse-orb {
+  box-shadow:
+    0 0 0 2px color-mix(in oklch, var(--color-primary-400) 40%, transparent),
+    0 18px 38px -28px var(--bp-pulse-shadow);
+}
+
+.bp-pulse-orb {
+  overflow: hidden;
+  transition:
+    transform 220ms var(--bp-ease-out-quint),
+    box-shadow 220ms var(--bp-ease-out-quint);
+  box-shadow: 0 18px 38px -28px var(--bp-pulse-shadow);
+}
+
+.bp-pulse-halo {
+  position: absolute;
+  inset: 0.6rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-primary-300) 24%, transparent);
+  opacity: 0.65;
+  pointer-events: none;
+  animation: bp-pulse-halo 2400ms var(--bp-ease-out-quart) infinite;
+}
+
+.bp-pulse-value {
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform 220ms var(--bp-ease-out-quint),
+    color 220ms var(--bp-ease-out-quint);
+}
+
+.bp-pulse-value--updated {
+  animation: bp-pulse-value-update 380ms var(--bp-ease-out-expo);
+}
+
+.bp-pulse-chevron {
+  transition: transform 220ms var(--bp-ease-out-quint);
+}
+
+.bp-pulse-chevron--open {
+  transform: rotate(180deg);
+}
+
+.bp-breakdown-shell {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-0.35rem);
+  transition:
+    grid-template-rows 340ms var(--bp-ease-out-quint),
+    opacity 220ms var(--bp-ease-out-quart),
+    transform 220ms var(--bp-ease-out-quart);
+}
+
+.bp-breakdown-shell[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.bp-breakdown-inner {
+  overflow: hidden;
+  padding-top: 1rem;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bp-pulse-toggle:hover .bp-pulse-orb {
+    transform: translateY(-2px) scale(1.01);
+  }
+
+  .bp-pulse-toggle:active .bp-pulse-orb {
+    transform: scale(0.985);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bp-pulse-halo,
+  .bp-pulse-value--updated {
+    animation: none;
+  }
+
+  .bp-breakdown-shell {
+    transition-duration: 1ms;
+  }
+}
+
+@keyframes bp-pulse-halo {
+  0%,
+  100% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.82;
+    transform: scale(1.018);
+  }
+}
+
+@keyframes bp-pulse-value-update {
+  0% {
+    transform: translateY(0.14rem);
+    opacity: 0.65;
+  }
+
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+</style>

@@ -1,10 +1,10 @@
-# BudgetPulse - Phase 7 Implementation Plan
+# BudgetPulse — Implementation Plan
 
-Last updated: 2026-03-09
+Last updated: 2026-03-10
 
 ---
 
-## Prior Phase Status
+## Completed Phases
 
 - **Phase 1**: Complete — auth, accounts, transactions, categories, pulse number dashboard
 - **Phase 2**: Complete — SimpleFIN bank sync, encryption, connection management, account mapping, sync engine, auto-categorization, cron job, settings UI, transaction indicators
@@ -12,1072 +12,9 @@ Last updated: 2026-03-09
 - **Phase 4**: Complete — credit card debt command center, payoff simulator, strategy comparison, interest ticker, milestone tracking, dashboard debt snapshot
 - **Phase 5**: Complete — savings buckets, allocation flow, progress tracking, milestone celebrations, dashboard integration
 - **Phase 6**: Complete — subscription tracker, auto-detection, dashboard, annual cost view, zombie detection
-
----
-
-## Phase 7 Goal
-
-**Household/partner budgeting — invite flow, shared accounts, expense split rules, combined Pulse, and a dedicated household dashboard.**
-
-Two users link into a household. Each keeps their own bank connections, personal accounts, and private spending. Shared accounts, categories, and savings buckets are visible to both. Transactions on shared accounts can be split (equal, custom %, mine, theirs). The Pulse number aggregates household data when applicable. No merging, no IOUs — just connected visibility.
-
----
-
-## What Already Exists (No Schema Work Needed)
-
-The database schema is **fully prepared** for households:
-
-| Table | Household columns |
-|---|---|
-| `households` | Full table: `id`, `name`, `createdAt` |
-| `users` | `householdId` FK, `role` enum (`owner` \| `partner`) |
-| `accounts` | `householdId` FK, `visibility` enum (`shared` \| `private` \| `balance_only`) |
-| `transactions` | `assignedTo` FK → users, `splitType` enum (`equal` \| `custom` \| `mine` \| `theirs`) |
-| `categories` | `householdId` FK |
-| `subscriptions` | `householdId` FK |
-| `savingsBuckets` | `householdId` FK |
-
-**No migrations needed.** All columns already exist from the initial schema.
-
-### What's Missing
-
-- `household_invitations` table (new migration needed for invite tokens)
-- All household management API endpoints
-- Household split rule defaults (new table or convention)
-- Auth session does not include `householdId` or `role`
-- `/api/auth/me` does not return household context
-- Pulse calculation only queries the user's own accounts (not shared household accounts)
-- No `/household` page
-- No household section in settings
-- No `useHousehold()` composable
-- No `HouseholdSplit.vue` component
-- No expense split UI on transactions
-- Navigation has no household link
-
----
-
-## 7.1 Database Migration — Invitation Tokens
-
-**New table:** `household_invitations`
-
-```typescript
-// server/database/schema.ts — add after households table
-export const householdInvitations = sqliteTable('household_invitations', {
-  id: text('id').primaryKey(),
-  householdId: text('household_id').notNull().references(() => households.id),
-  invitedBy: text('invited_by').notNull().references(() => users.id),
-  email: text('email').notNull(),           // email of the person being invited
-  token: text('token').notNull().unique(),   // random token for the invite link
-  status: text('status', { enum: ['pending', 'accepted', 'expired', 'revoked'] }).notNull().default('pending'),
-  expiresAt: text('expires_at').notNull(),   // ISO datetime, 7 days from creation
-  createdAt: text('created_at').notNull(),
-})
-
-export type HouseholdInvitation = typeof householdInvitations.$inferSelect
-```
-
-**New table:** `household_split_defaults`
-
-```typescript
-// Default split rules per category for the household
-export const householdSplitDefaults = sqliteTable('household_split_defaults', {
-  id: text('id').primaryKey(),
-  householdId: text('household_id').notNull().references(() => households.id),
-  categoryId: text('category_id').references(() => categories.id), // null = global default
-  splitType: text('split_type', { enum: ['equal', 'custom', 'mine', 'theirs'] }).notNull().default('equal'),
-  customPercentage: real('custom_percentage'), // owner's percentage when splitType = 'custom' (e.g. 0.6 = 60/40)
-})
-
-export type HouseholdSplitDefault = typeof householdSplitDefaults.$inferSelect
-```
-
-**Checklist:**
-- [ ] Add `householdInvitations` table to schema
-- [ ] Add `householdSplitDefaults` table to schema
-- [ ] Export new types
-- [ ] Run `npx drizzle-kit generate` to create migration
-- [ ] Verify migration auto-runs on startup
-
----
-
-## 7.2 Auth Session Extension
-
-The auth session currently returns `{ id, name, email }`. Phase 7 needs household context.
-
-### Update `AuthUser` interface
-
-**File:** `app/composables/useAuth.ts`
-
-```typescript
-interface AuthUser {
-  id: string
-  name: string
-  email: string
-  householdId: string | null       // NEW
-  householdName: string | null     // NEW
-  role: 'owner' | 'partner'       // NEW
-}
-```
-
-### Update auth endpoints to include household context
-
-**Files to update:**
-- `server/api/auth/register.post.ts` — on register, create a household for the user automatically
-- `server/api/auth/login.post.ts` — include household fields in session and response
-- `server/api/auth/me.get.ts` — include household fields in response
-
-**Register flow change:**
-1. Create user
-2. Create household: `{ id: nanoid(), name: "${name}'s Budget", createdAt: now }`
-3. Update user: set `householdId` and `role = 'owner'`
-4. Set session with household context
-
-**Login/me flow change:**
-1. Query user with joined household name
-2. Return `householdId`, `householdName`, `role` in response and session
-
-**Checklist:**
-- [ ] Extend `AuthUser` interface in `useAuth.ts`
-- [ ] Update `register.post.ts` — create household on signup, set role to `owner`
-- [ ] Update `login.post.ts` — join household name, include in session/response
-- [ ] Update `me.get.ts` — join household name, include in response
-- [ ] Existing users without a household: handle gracefully (null values)
-
----
-
-## 7.3 Server Utilities
-
-**File:** `server/utils/household.ts`
-
-Shared helpers for household access control and data resolution, following the pattern from `server/utils/subscriptions.ts`.
-
-**Exports:**
-
-```typescript
-// Fetch user's household with member list
-async function getHouseholdWithMembers(db, householdId: string): Promise<{
-  household: Household
-  members: Array<{ id: string; name: string; email: string; role: string; createdAt: string }>
-}>
-
-// Get all account IDs accessible to a user (own + shared household accounts)
-async function getAccessibleAccountIds(db, userId: string, householdId: string | null): Promise<string[]>
-
-// Get accessible checking accounts for Pulse calculation
-async function getAccessibleCheckingAccounts(db, userId: string, householdId: string | null): Promise<Account[]>
-
-// Check if user can access a specific account (owns it, or household shared/balance_only)
-async function canAccessAccount(db, userId: string, accountId: string): Promise<{ canView: boolean; canViewTransactions: boolean; isOwner: boolean }>
-
-// Validate that a user is the household owner (for admin operations)
-async function requireHouseholdOwner(db, userId: string, householdId: string): Promise<void>
-
-// Serialize household for API response
-function serializeHousehold(household: Household, members: Member[]): HouseholdResponse
-```
-
-**Response types:**
-
-```typescript
-interface HouseholdResponse {
-  id: string
-  name: string
-  members: Array<{
-    id: string
-    name: string
-    email: string
-    role: 'owner' | 'partner'
-    createdAt: string
-  }>
-  createdAt: string
-}
-
-interface HouseholdMemberResponse {
-  id: string
-  name: string
-  email: string
-  role: 'owner' | 'partner'
-  createdAt: string
-}
-```
-
-**Checklist:**
-- [ ] Create `server/utils/household.ts`
-- [ ] `getHouseholdWithMembers()` — query household + users where householdId matches
-- [ ] `getAccessibleAccountIds()` — user's accounts + household shared/balance_only accounts
-- [ ] `getAccessibleCheckingAccounts()` — for Pulse, only checking accounts the user can see
-- [ ] `canAccessAccount()` — ownership or household visibility check
-- [ ] `requireHouseholdOwner()` — throws 403 if user is not owner
-- [ ] `serializeHousehold()` — format for API response
-
----
-
-## 7.4 Household Management API
-
-### `GET /api/household` — Get current household
-
-**File:** `server/api/household/index.get.ts`
-
-Returns the user's household with member list. Returns `null` if user has no household.
-
-**Response:**
-```typescript
-{
-  household: HouseholdResponse | null
-  splitDefaults: Array<{
-    categoryId: string | null
-    categoryName: string | null
-    splitType: 'equal' | 'custom' | 'mine' | 'theirs'
-    customPercentage: number | null
-  }>
-}
-```
-
-**Checklist:**
-- [ ] Create `server/api/household/index.get.ts`
-- [ ] Auth via `requireUserSession(event)`
-- [ ] Fetch user's household and members
-- [ ] Fetch split defaults
-- [ ] Return null if no household
-
----
-
-### `PUT /api/household` — Update household name
-
-**File:** `server/api/household/index.put.ts`
-
-Owner-only. Updates the household name.
-
-**Request body:** `{ name: string }`
-
-**Checklist:**
-- [ ] Create `server/api/household/index.put.ts`
-- [ ] Verify user is household owner
-- [ ] Validate name non-empty
-- [ ] Update household name
-- [ ] Return updated household
-
----
-
-### `POST /api/household/invite` — Invite a partner
-
-**File:** `server/api/household/invite.post.ts`
-
-Owner-only. Creates an invitation for an email address.
-
-**Request body:** `{ email: string }`
-
-**Implementation notes:**
-- Validate email format
-- Check that the invited email is not already in the household
-- Check that the household doesn't already have 2 members (max 2 for now)
-- Generate a secure random token (`nanoid(32)`)
-- Set expiration to 7 days from now
-- Insert into `householdInvitations`
-- Return the invite token/link (the frontend will display it — no email sending for self-hosted)
-
-**Response:**
-```typescript
-{
-  invitation: {
-    id: string
-    email: string
-    token: string
-    expiresAt: string
-    inviteUrl: string  // e.g., "/join?token=abc123"
-  }
-}
-```
-
-**Checklist:**
-- [ ] Create `server/api/household/invite.post.ts`
-- [ ] Verify user is household owner
-- [ ] Validate email, check household member count
-- [ ] Check no pending invite for same email
-- [ ] Generate token, set expiry
-- [ ] Insert invitation record
-- [ ] Return invite details with URL
-
----
-
-### `GET /api/household/invitations` — List pending invitations
-
-**File:** `server/api/household/invitations.get.ts`
-
-Owner-only. Returns all pending invitations for the household.
-
-**Checklist:**
-- [ ] Create `server/api/household/invitations.get.ts`
-- [ ] Verify user is household owner
-- [ ] Return pending invitations with status
-
----
-
-### `DELETE /api/household/invitations/[id]` — Revoke an invitation
-
-**File:** `server/api/household/invitations/[id].delete.ts`
-
-Owner-only. Revokes a pending invitation.
-
-**Checklist:**
-- [ ] Create `server/api/household/invitations/[id].delete.ts`
-- [ ] Verify ownership
-- [ ] Set status to `revoked`
-
----
-
-### `POST /api/household/join` — Accept an invitation
-
-**File:** `server/api/household/join.post.ts`
-
-Any authenticated user. Joins a household via invite token.
-
-**Request body:** `{ token: string }`
-
-**Implementation notes:**
-- Look up invitation by token
-- Verify `status = 'pending'` and not expired
-- Verify the authenticated user's email matches the invitation email
-- If user already has a different household, reject (must leave first)
-- Update user: set `householdId`, `role = 'partner'`
-- Update invitation: set `status = 'accepted'`
-- Update session with new household context
-
-**Checklist:**
-- [ ] Create `server/api/household/join.post.ts`
-- [ ] Validate token, check expiry
-- [ ] Verify email match
-- [ ] Check user not already in another household
-- [ ] Update user with householdId + role
-- [ ] Mark invitation as accepted
-- [ ] Update session
-- [ ] Return household details
-
----
-
-### `POST /api/household/leave` — Leave household
-
-**File:** `server/api/household/leave.post.ts`
-
-Partner-only. Leaves the current household.
-
-**Implementation notes:**
-- Only partners can leave (owner must transfer ownership or dissolve)
-- Set user's `householdId = null`, `role = 'owner'`
-- Create a new personal household for the leaving user
-- Move personal accounts (visibility = private) to new household or keep them unlinked
-- Shared categories/subscriptions/savings remain with the household
-
-**Checklist:**
-- [ ] Create `server/api/household/leave.post.ts`
-- [ ] Verify user is a partner (not owner)
-- [ ] Remove user from household
-- [ ] Create new personal household for the user
-- [ ] Update user's householdId and role
-- [ ] Update session
-- [ ] Return success
-
----
-
-### `DELETE /api/household/members/[userId]` — Remove a member
-
-**File:** `server/api/household/members/[userId].delete.ts`
-
-Owner-only. Removes a partner from the household.
-
-**Implementation notes:**
-- Same logic as leave but initiated by owner
-- Cannot remove self (owner)
-
-**Checklist:**
-- [ ] Create `server/api/household/members/[userId].delete.ts`
-- [ ] Verify requester is owner
-- [ ] Verify target is partner (not owner)
-- [ ] Remove partner from household
-- [ ] Create new personal household for removed user
-
----
-
-## 7.5 Split Default Rules API
-
-### `GET /api/household/splits` — Get split defaults
-
-**File:** `server/api/household/splits/index.get.ts`
-
-Returns split default rules for the household, with category names joined.
-
-**Checklist:**
-- [ ] Create endpoint
-- [ ] Return global default + per-category overrides
-
----
-
-### `PUT /api/household/splits` — Update split defaults
-
-**File:** `server/api/household/splits/index.put.ts`
-
-Owner-only. Sets the global default split and/or per-category split rules.
-
-**Request body:**
-```typescript
-{
-  globalDefault: {
-    splitType: 'equal' | 'custom' | 'mine' | 'theirs'
-    customPercentage?: number  // 0-1, owner's share
-  }
-  categoryOverrides: Array<{
-    categoryId: string
-    splitType: 'equal' | 'custom' | 'mine' | 'theirs'
-    customPercentage?: number
-  }>
-}
-```
-
-**Checklist:**
-- [ ] Create endpoint
-- [ ] Verify user is household owner
-- [ ] Upsert global default (categoryId = null)
-- [ ] Upsert per-category overrides
-- [ ] Return updated split defaults
-
----
-
-## 7.6 Account Visibility API
-
-### `PUT /api/accounts/[id]/visibility` — Change account visibility
-
-**File:** `server/api/accounts/[id]/visibility.put.ts`
-
-Owner of the account. Changes visibility between `private`, `shared`, and `balance_only`.
-
-**Request body:** `{ visibility: 'shared' | 'private' | 'balance_only' }`
-
-**Implementation notes:**
-- Only the account owner can change visibility
-- When changing to `shared`, set `householdId` on the account to the user's householdId
-- When changing to `private`, set `householdId` to null
-- When changing to `balance_only`, set `householdId` to user's householdId
-
-**Checklist:**
-- [ ] Create `server/api/accounts/[id]/visibility.put.ts`
-- [ ] Verify account ownership
-- [ ] Validate visibility value
-- [ ] Update visibility + householdId accordingly
-- [ ] Return updated account
-
----
-
-## 7.7 Transaction Split Assignment
-
-### `PUT /api/transactions/[id]/split` — Set split on a transaction
-
-**File:** `server/api/transactions/[id]/split.put.ts`
-
-Sets the split type and assignment for a transaction on a shared account.
-
-**Request body:**
-```typescript
-{
-  splitType: 'equal' | 'custom' | 'mine' | 'theirs'
-  assignedTo?: string   // userId, required when splitType is 'mine' or 'theirs'
-}
-```
-
-**Implementation notes:**
-- Verify transaction is on a shared account
-- `equal` — both share equally (no assignedTo needed)
-- `custom` — uses household split default percentage for the category
-- `mine` — the authenticated user bears the full cost
-- `theirs` — the partner bears the full cost
-- `assignedTo` is set based on splitType and who's making the request
-
-**Checklist:**
-- [ ] Create `server/api/transactions/[id]/split.put.ts`
-- [ ] Verify user has access to the transaction's account
-- [ ] Validate splitType
-- [ ] Set assignedTo appropriately
-- [ ] Return updated transaction
-
----
-
-## 7.8 Household Summary API
-
-### `GET /api/household/summary` — Dashboard summary
-
-**File:** `server/api/household/summary.get.ts`
-
-Returns aggregate household data for the dashboard.
-
-**Response:**
-```typescript
-{
-  combinedPulse: number             // aggregate pulse across shared accounts
-  members: Array<{
-    id: string
-    name: string
-    personalPulse: number           // individual pulse
-  }>
-  sharedAccountCount: number
-  sharedExpensesThisMonth: {
-    total: number                   // total shared expenses
-    byMember: Array<{
-      userId: string
-      name: string
-      amount: number                // what this member covered
-    }>
-    difference: number              // positive = owner paid more
-  }
-  sharedBudgetStatus: {
-    totalBudgeted: number
-    totalSpent: number
-    percentUsed: number
-  }
-}
-```
-
-**Checklist:**
-- [ ] Create `server/api/household/summary.get.ts`
-- [ ] Calculate combined pulse from shared checking accounts
-- [ ] Calculate per-member personal pulse
-- [ ] Sum shared expenses this month by member
-- [ ] Calculate shared budget spending
-- [ ] Return formatted response
-
----
-
-## 7.9 Pulse Calculation Update
-
-**File:** `server/api/pulse.get.ts`
-
-The Pulse currently only queries the user's own accounts. For household members, it should include shared checking account balances.
-
-**Changes:**
-1. Fetch `dbUser` to get `householdId`
-2. If `householdId` exists, query checking accounts where:
-   - `userId = dbUser.id` (own accounts), OR
-   - `householdId = dbUser.householdId AND visibility IN ('shared', 'balance_only')`
-3. Same for credit cards, pending transactions, recurring expenses — include shared account data
-4. Savings buckets: include household shared buckets
-5. Add a `householdContext` flag to the response indicating shared data is included
-
-**Updated response (additions):**
-```typescript
-{
-  pulse: number,
-  isHousehold: boolean,       // NEW — true if household data is included
-  breakdown: {
-    // ... existing fields ...
-    sharedCheckingBalance: number,  // NEW — portion from shared accounts
-  }
-}
-```
-
-**Checklist:**
-- [ ] Update checking accounts query to include shared household accounts
-- [ ] Update credit cards query to include shared household cards
-- [ ] Update recurring expenses query to include shared account bills
-- [ ] Update pending transactions query to include shared account pending
-- [ ] Update savings buckets query to include household shared buckets
-- [ ] Add `isHousehold` flag to response
-- [ ] Add `sharedCheckingBalance` to breakdown
-
----
-
-## 7.10 Update Existing Endpoints for Household Awareness
-
-Several existing endpoints need to be updated to respect household context.
-
-### Accounts (`server/api/accounts/index.get.ts`)
-
-Already partially household-aware. Verify it:
-- Returns shared/balance_only accounts from household partners
-- Does NOT return private accounts from partners
-- For `balance_only` accounts, transactions should be excluded (handle on frontend or add flag)
-
-**Checklist:**
-- [ ] Verify accounts GET includes household shared + balance_only
-- [ ] Add `ownerName` to account response for household accounts
-- [ ] Add `isOwn` boolean to response (true if user owns the account)
-
-### Transactions (`server/api/transactions/index.get.ts`)
-
-- Include transactions from shared household accounts
-- Exclude transactions from `balance_only` accounts (partner can see balance, not transactions)
-- Include `assignedTo` user name in response
-- Include `splitType` in response
-
-**Checklist:**
-- [ ] Update transactions GET to include shared account transactions
-- [ ] Exclude `balance_only` account transactions for non-owners
-- [ ] Add `assignedToName` to response
-- [ ] Add `splitType` to response
-
-### Categories (`server/api/categories/`)
-
-Already household-aware. Verify:
-- User sees own categories + household shared categories
-- Household categories show for both members
-
-**Checklist:**
-- [ ] Verify categories include household categories
-- [ ] Allow owner to set `householdId` when creating/editing categories
-- [ ] Add `isHousehold` flag to category response
-
-### Subscriptions + Savings
-
-- Show household-shared subscriptions/savings to both members
-- Allow creating shared subscriptions/savings (with `householdId`)
-
-**Checklist:**
-- [ ] Update subscriptions GET to include household shared
-- [ ] Update savings GET to include household shared
-- [ ] Allow setting `householdId` on create/edit for shared items
-
----
-
-## 7.11 `useHousehold()` Composable
-
-**File:** `app/composables/useHousehold.ts`
-
-```typescript
-export function useHousehold() {
-  const household = ref<HouseholdResponse | null>(null)
-  const members = ref<HouseholdMemberResponse[]>([])
-  const splitDefaults = ref<SplitDefault[]>([])
-  const pending = ref(false)
-
-  async function fetchHousehold()
-  async function updateName(name: string)
-  async function invitePartner(email: string): Promise<{ token: string; inviteUrl: string }>
-  async function revokeInvitation(id: string)
-  async function removeMember(userId: string)
-  async function leaveHousehold()
-  async function updateSplitDefaults(defaults: SplitDefaultInput)
-
-  const isOwner = computed(() => /* check auth user role */)
-  const hasPartner = computed(() => members.value.length > 1)
-  const partner = computed(() => /* find the other member */)
-
-  return {
-    household, members, splitDefaults, pending,
-    fetchHousehold, updateName, invitePartner, revokeInvitation,
-    removeMember, leaveHousehold, updateSplitDefaults,
-    isOwner, hasPartner, partner,
-  }
-}
-```
-
-**Checklist:**
-- [ ] Create `app/composables/useHousehold.ts`
-- [ ] Implement all CRUD operations via `$fetch`
-- [ ] Computed properties for isOwner, hasPartner, partner
-- [ ] Error handling with toast notifications
-
----
-
-## 7.12 Household Settings Section
-
-**File:** `app/pages/settings.vue` (add section)
-
-Add a "Household" section to the existing settings page.
-
-### Layout:
-
-```
-┌──────────────────────────────────────────────────────┐
-│  Household                                            │
-│                                                       │
-│  Household Name: [Guillaume's Budget] [Save]          │
-│  Your Role: Owner                                     │
-│                                                       │
-│  Members                                              │
-│  ┌─────────────────────────────────────────────────┐  │
-│  │ Guillaume (you)    owner    Mar 2026            │  │
-│  │ Sarah              partner  Mar 2026  [Remove]  │  │
-│  └─────────────────────────────────────────────────┘  │
-│                                                       │
-│  [Invite Partner]                                     │
-│                                                       │
-│  Pending Invitations                                  │
-│  ┌─────────────────────────────────────────────────┐  │
-│  │ sarah@email.com   Pending   Expires Mar 16      │  │
-│  │                              [Copy Link] [Revoke]│  │
-│  └─────────────────────────────────────────────────┘  │
-│                                                       │
-│  Account Visibility                                   │
-│  ┌─────────────────────────────────────────────────┐  │
-│  │ Tangerine Chequing    [Shared ▾]               │  │
-│  │ CIBC Visa             [Private ▾]              │  │
-│  │ Savings Account       [Balance Only ▾]         │  │
-│  └─────────────────────────────────────────────────┘  │
-│                                                       │
-│  Split Defaults                                       │
-│  ┌─────────────────────────────────────────────────┐  │
-│  │ Default:     [Equal ▾]                         │  │
-│  │ Groceries:   [60/40 ▾]  Owner: 60%            │  │
-│  │ Rent:        [Custom ▾] Owner: 70%            │  │
-│  └─────────────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────┘
-```
-
-**Interactions:**
-- Edit household name → PUT `/api/household`
-- Invite partner → modal with email input → POST `/api/household/invite` → show invite link to copy
-- Remove member → confirmation dialog → DELETE `/api/household/members/[userId]`
-- Change account visibility → dropdown → PUT `/api/accounts/[id]/visibility`
-- Update split defaults → dropdowns + percentage inputs → PUT `/api/household/splits`
-- Revoke invitation → DELETE `/api/household/invitations/[id]`
-
-**Checklist:**
-- [ ] Add household section to `settings.vue`
-- [ ] Household name edit (owner only)
-- [ ] Members table with remove action (owner only)
-- [ ] Invite partner modal with email input
-- [ ] Display invite link/token for copying (self-hosted, no email)
-- [ ] Pending invitations list with copy link + revoke
-- [ ] Account visibility dropdown per account
-- [ ] Split defaults section with global default + per-category overrides
-- [ ] Conditionally show remove/invite only to owner
-- [ ] Partner sees "Leave Household" button instead
-
----
-
-## 7.13 Join Household Page
-
-**File:** `app/pages/join.vue`
-
-A page at `/join?token=xxx` where a user accepts a household invitation.
-
-**Flow:**
-1. User receives invite link from partner (copy/paste, not email)
-2. Opens `/join?token=xxx`
-3. If not logged in → redirect to `/login?redirect=/join?token=xxx`
-4. If logged in → show invitation details: "Guillaume invited you to join **Guillaume's Budget**"
-5. "Accept Invitation" button → POST `/api/household/join`
-6. On success → redirect to `/` with toast "You've joined Guillaume's Budget!"
-7. If token is expired/invalid → show error state
-
-**Checklist:**
-- [ ] Create `app/pages/join.vue`
-- [ ] Read token from query params
-- [ ] Show invitation details (fetch from a validate endpoint or show after accept attempt)
-- [ ] Accept button → POST join
-- [ ] Handle expired/invalid tokens gracefully
-- [ ] Redirect to dashboard on success
-- [ ] Handle already-in-household case
-
----
-
-## 7.14 Household Dashboard Page
-
-**File:** `app/pages/household.vue`
-
-A dedicated page showing the combined household financial picture.
-
-### Layout (top to bottom):
-
-#### 1. Household Header
-- Household name
-- Member avatars/names side by side
-
-#### 2. Combined Pulse
-- Large number: "Together you can spend **$1,240**"
-- Side-by-side individual pulses: "Guillaume: $820" | "Sarah: $420"
-
-#### 3. Shared Expense Summary (This Month)
-- Total shared expenses this month
-- Per-member contribution bar chart:
-  ```
-  Guillaume  ████████████████░░░░  $1,450 (55%)
-  Sarah      ████████████░░░░░░░░  $1,200 (45%)
-  ```
-- Difference callout: "Guillaume covered $250 more in shared expenses"
-- Note: This is informational, not a debt tracker
-
-#### 4. Shared Budget Categories
-- Grid of shared (household) budget categories
-- Each shows: category name, spent / budgeted, progress bar
-- Combined spending from both members
-
-#### 5. Shared Accounts Overview
-- Cards for each shared account with balances
-- `balance_only` accounts show balance but no transaction details
-
-#### 6. Shared Savings Goals
-- Household savings buckets both members are contributing to
-- Progress bars, ETAs
-
-**Checklist:**
-- [ ] Create `app/pages/household.vue`
-- [ ] Fetch from `/api/household/summary`
-- [ ] Combined pulse display
-- [ ] Individual pulse side-by-side
-- [ ] Shared expense contribution breakdown
-- [ ] Shared budget category grid
-- [ ] Shared accounts overview
-- [ ] Shared savings goals
-- [ ] Empty state if no partner yet (CTA to invite)
-- [ ] Empty state if no shared accounts (CTA to share accounts in settings)
-
----
-
-## 7.15 HouseholdSplit Component
-
-**File:** `app/components/HouseholdSplit.vue`
-
-A compact component shown on transaction rows for shared account transactions. Allows quick split assignment.
-
-**Props:**
-```typescript
-{
-  transactionId: string
-  currentSplitType: 'equal' | 'custom' | 'mine' | 'theirs' | null
-  amount: number  // dollars, for display
-}
-```
-
-**Display:**
-```
-[50/50] [Mine] [Theirs] [Custom]  — toggle buttons, selected state highlighted
-```
-
-Or for compact view on transaction list:
-```
-Split: 50/50 ▾  — dropdown
-```
-
-**Emits:** `update:splitType` with the new split value
-
-**Checklist:**
-- [ ] Create `app/components/HouseholdSplit.vue`
-- [ ] Toggle buttons or dropdown for split type
-- [ ] Emit update on selection
-- [ ] Visual indicator of current selection
-- [ ] Only show when transaction is on a shared account
-
----
-
-## 7.16 Transaction List Update
-
-**File:** `app/pages/transactions.vue`
-
-Update the transactions page to show household context.
-
-**Changes:**
-- Add split indicator column/badge for shared account transactions
-- Show which member the transaction is assigned to
-- Add `HouseholdSplit` component for quick split changes
-- Filter: add "Shared" / "Personal" / "All" toggle
-- Show account owner name for partner's shared accounts
-
-**Checklist:**
-- [ ] Add split type badge/indicator to transaction rows
-- [ ] Add assignedTo name display
-- [ ] Integrate `HouseholdSplit` component
-- [ ] Add shared/personal filter toggle
-- [ ] Show account owner name for non-own shared accounts
-
----
-
-## 7.17 Navigation + Dashboard Integration
-
-### Navigation
-
-**File:** `app/layouts/default.vue`
-
-Add "Household" link to nav, positioned after Subscriptions:
-```typescript
-{ label: 'Household', to: '/household', icon: 'i-heroicons-user-group' }
-```
-
-Only show when user has a household with a partner (or always show with an empty state).
-
-**Optional enhancement:** Show partner's avatar/initial in the sidebar user section.
-
-### Dashboard Integration
-
-**File:** `app/pages/index.vue`
-
-Add a household snapshot section when user has a partner:
-
-- "Household" header with link to `/household`
-- Combined pulse number (smaller, below main pulse)
-- Shared expense summary: "Shared expenses: $2,650 this month"
-- Quick stat: "Guillaume covered 55% of shared expenses"
-- Link: "View household details →"
-
-**Checklist:**
-- [ ] Add "Household" nav link to `default.vue`
-- [ ] Conditionally show based on `hasPartner` from `useAuth`
-- [ ] Add household snapshot to dashboard `index.vue`
-- [ ] Show combined pulse
-- [ ] Show shared expense split summary
-- [ ] Link to household page
-
----
-
-## Build Order
-
-Steps ordered for incremental delivery and testability.
-
-### Step 1: Schema + Migration (7.1)
-Add invitation and split default tables. Generate migration.
-
-**Files created/modified:**
-- `server/database/schema.ts`
-- `server/database/migrations/` (new migration)
-
-### Step 2: Auth Extension (7.2)
-Update session to include household context. Create household on registration.
-
-**Files modified:**
-- `app/composables/useAuth.ts`
-- `server/api/auth/register.post.ts`
-- `server/api/auth/login.post.ts`
-- `server/api/auth/me.get.ts`
-
-### Step 3: Server Utilities (7.3)
-Create household helper functions.
-
-**Files created:**
-- `server/utils/household.ts`
-
-### Step 4: Household Management APIs (7.4)
-Create all household CRUD + invite/join endpoints.
-
-**Files created:**
-- `server/api/household/index.get.ts`
-- `server/api/household/index.put.ts`
-- `server/api/household/invite.post.ts`
-- `server/api/household/invitations.get.ts`
-- `server/api/household/invitations/[id].delete.ts`
-- `server/api/household/join.post.ts`
-- `server/api/household/leave.post.ts`
-- `server/api/household/members/[userId].delete.ts`
-
-### Step 5: Split + Visibility APIs (7.5, 7.6, 7.7)
-Create split defaults, account visibility, and transaction split endpoints.
-
-**Files created:**
-- `server/api/household/splits/index.get.ts`
-- `server/api/household/splits/index.put.ts`
-- `server/api/accounts/[id]/visibility.put.ts`
-- `server/api/transactions/[id]/split.put.ts`
-
-### Step 6: Household Summary API (7.8)
-Create the aggregate summary endpoint for the dashboard.
-
-**Files created:**
-- `server/api/household/summary.get.ts`
-
-### Step 7: Pulse Update (7.9)
-Update pulse calculation to include shared household accounts.
-
-**Files modified:**
-- `server/api/pulse.get.ts`
-
-### Step 8: Update Existing Endpoints (7.10)
-Make accounts, transactions, categories, subscriptions, and savings household-aware.
-
-**Files modified:**
-- `server/api/accounts/index.get.ts`
-- `server/api/transactions/index.get.ts`
-- `server/api/categories/` (verify)
-- `server/api/subscriptions/` (verify)
-- `server/api/savings/` (verify)
-
-### Step 9: Composable (7.11)
-Create `useHousehold()` composable.
-
-**Files created:**
-- `app/composables/useHousehold.ts`
-
-### Step 10: Settings UI (7.12)
-Add household section to settings page.
-
-**Files modified:**
-- `app/pages/settings.vue`
-
-### Step 11: Join Page (7.13)
-Create the invite acceptance page.
-
-**Files created:**
-- `app/pages/join.vue`
-
-### Step 12: Household Page (7.14)
-Build the dedicated household dashboard.
-
-**Files created:**
-- `app/pages/household.vue`
-
-### Step 13: Split Component + Transaction Updates (7.15, 7.16)
-Build the split component and update transactions page.
-
-**Files created:**
-- `app/components/HouseholdSplit.vue`
-
-**Files modified:**
-- `app/pages/transactions.vue`
-
-### Step 14: Navigation + Dashboard (7.17)
-Wire everything into nav and dashboard.
-
-**Files modified:**
-- `app/layouts/default.vue`
-- `app/pages/index.vue`
-
-### Step 15: Testing + Polish
-- [ ] Register a new user → verify household auto-created
-- [ ] Create invite → verify token generated and link works
-- [ ] Register second user → accept invite → verify they join the household
-- [ ] Set account visibility to shared → verify partner sees it
-- [ ] Set account visibility to balance_only → verify partner sees balance but not transactions
-- [ ] Set account visibility to private → verify partner cannot see it
-- [ ] Set split defaults (global + per-category) → verify they apply
-- [ ] Split a transaction (equal/mine/theirs/custom) → verify assignment updates
-- [ ] Verify combined pulse includes shared accounts
-- [ ] Verify individual pulse only includes own + shared accounts
-- [ ] Verify household page shows combined data
-- [ ] Verify shared expense contribution breakdown is accurate
-- [ ] Verify shared budget categories show combined spending
-- [ ] Verify household nav link appears only when partner exists
-- [ ] Verify dashboard household snapshot shows correctly
-- [ ] Test partner leaving household → verify clean separation
-- [ ] Test owner removing partner → verify clean separation
-- [ ] Verify revoke invitation works
-- [ ] Verify expired invitation cannot be accepted
-- [ ] Verify household name can be updated by owner only
-- [ ] Responsive layout check (mobile + desktop)
-- [ ] Verify existing functionality (solo user) still works without household partner
-
----
-
-## Definition of Done (Phase 7)
-
-- [ ] Owner can invite a partner via email + shareable link
-- [ ] Partner can accept invitation and join the household
-- [ ] Both members see shared accounts (respecting visibility settings)
-- [ ] Account visibility can be set to shared / private / balance_only
-- [ ] Transactions on shared accounts can be split (equal / custom / mine / theirs)
-- [ ] Split defaults can be set globally and per-category
-- [ ] Combined Pulse aggregates shared account data
-- [ ] Individual Pulse still reflects personal finances
-- [ ] Household page shows combined financial picture
-- [ ] Shared expense contribution breakdown is visible (informational, no IOUs)
-- [ ] Shared budget categories show combined spending
-- [ ] Owner can remove partner; partner can leave
-- [ ] Household context visible in dashboard snapshot
-- [ ] Navigation includes household link when partner exists
-- [ ] Settings page includes household management section
-- [ ] All API endpoints are auth-protected with proper access control
-- [ ] Solo users (no partner) experience no regressions
-
----
+- **Phase 7**: Complete — household/partner budgeting, invite flow, shared accounts, expense split rules, combined Pulse, household dashboard
 
 ## Remaining MVP Roadmap
-
-### Phase 8
-- Impulse check widget and recurring detection polish (see below)
 
 ### Phase 9
 - Monthly debrief, polish pass, and Docker finalization
@@ -1089,19 +26,203 @@ Wire everything into nav and dashboard.
 
 # Phase 8 — Impulse Check & Recurring Detection Polish
 
+Last updated: 2026-03-10
+
 **Goal:** Give the user a quick "should I buy this?" reality check grounded in their actual financial picture, and clean up the recurring transaction detection experience so patterns feel reliable and manageable.
 
 The impulse check is not a lecture. It's a calm, warm response — like a financially savvy friend who knows your situation and gives you the honest picture without judgment.
 
 ---
 
-## 8.1 Impulse Check — Server API
+## Prior Phase Status
+
+- **Phase 1**: Complete — auth, accounts, transactions, categories, pulse number dashboard
+- **Phase 2**: Complete — SimpleFIN bank sync, encryption, connection management, account mapping, sync engine, auto-categorization, cron job, settings UI, transaction indicators
+- **Phase 3**: Complete — budget categories, monthly budget view, smart suggestions, budget setup flow, trend chart, dashboard integration, pulse budget status
+- **Phase 4**: Complete — credit card debt command center, payoff simulator, strategy comparison, interest ticker, milestone tracking, dashboard debt snapshot
+- **Phase 5**: Complete — savings buckets, allocation flow, progress tracking, milestone celebrations, dashboard integration
+- **Phase 6**: Complete — subscription tracker, auto-detection, dashboard, annual cost view, zombie detection
+- **Phase 7**: Complete — household/partner budgeting, invite flow, shared accounts, expense split rules, combined Pulse, household dashboard
+
+---
+
+## What Already Exists (Build-On Points)
+
+### Pulse Calculation (`server/api/pulse.get.ts` — 185 lines)
+
+The Pulse is calculated as a single endpoint handler — **not yet extracted** into a shared util. Phase 8 must extract this logic.
+
+**Current formula:**
+```
+Pulse = checkingBalance - upcomingBills - minDebtPayments - savingsContributions - pendingTransactions
+```
+
+**Data components fetched:**
+1. Checking balance (cents) — all accessible accounts (personal + shared household, non-private)
+2. Upcoming bills (next 14 days) — sums `recurringExpenses` where `nextDue` in range
+3. Min debt payments — credit cards with balance > 0; min = max(2% of balance, $10)
+4. Savings contributions — active `savingsBuckets` monthly amounts
+5. Pending transactions — negative amounts flagged `isPending`
+6. Budget status — this month's spending vs. all category budgets (separate `budgetStatus` object)
+
+**Returns:** `{ pulse, isHousehold, breakdown: { ... }, budgetStatus: { ... } }`
+
+### Recurring Detection (`server/api/subscriptions/detect.post.ts`)
+
+Detection algorithm scans 430 days of negative transactions:
+1. Groups by `normalizedMerchantName::accountId`
+2. Checks amount consistency (60%+ within ±10% of average)
+3. Checks interval regularity (60%+ match weekly/monthly/yearly windows)
+4. Scores confidence by frequency + sample count
+5. Excludes already-tracked subscriptions
+
+**Key utilities in `server/utils/subscriptions.ts` (311 lines):**
+- `normalizeMerchantName(value)` — strips noise (REF, PURCHASE, CARD, POS, etc.)
+- `namesLikelyMatch(left, right)` — case-insensitive normalized comparison
+- `isStale(lastSeen, frequency)` — true if elapsed > 2× billing cycle
+- `serializeSubscription(sub)` — DB row → API response (cents→dollars)
+- `calculateAnnualCost(amountCents, frequency)` — multiplier by frequency
+- `reconcileStaleSubscriptionStatuses(db, userId)` — batch status updates
+- `checkForZombieCharges(db, userId, newTransactions)` — cancelled sub charge detection
+- `updateSubscriptionLastSeen(db, userId, newTransactions)` — match + auto-resurrect
+
+### Subscription API Endpoints
+
+| Endpoint | File | Purpose |
+|---|---|---|
+| `GET /api/subscriptions` | `index.get.ts` | List all with status filter, reconcile stale |
+| `POST /api/subscriptions` | `index.post.ts` | Create manual subscription |
+| `POST /api/subscriptions/confirm` | `confirm.post.ts` | Confirm auto-detected suggestion |
+| `POST /api/subscriptions/detect` | `detect.post.ts` | Scan for recurring patterns |
+| `GET /api/subscriptions/summary` | `summary.get.ts` | Dashboard snapshot: counts + top 5 |
+| `PUT /api/subscriptions/[id]` | `[id].put.ts` | Update subscription |
+| `DELETE /api/subscriptions/[id]` | `[id].delete.ts` | Delete subscription |
+
+### Schema (Relevant Tables)
+
+**`subscriptions`:** `id, userId, householdId, name, amount (cents/cycle), frequency (monthly|yearly|weekly), annualCost (cents/year), categoryId, accountId, nextBilling, lastSeen, status (active|cancelled|flagged|stale), autoDetected, notes, createdAt`
+
+**`recurringExpenses`:** `id, accountId, categoryId, amount (cents), description, frequency (monthly|biweekly|weekly|yearly), nextDue, autoDetected`
+
+**`savingsBuckets`:** `id, userId, householdId, name, targetAmount, currentAmount, monthlyContribution, targetDate, ...`
+
+**`users`:** `id, name, email, passwordHash, householdId, role, createdAt` — **no `dismissedPatterns` column yet**
+
+**`categories`:** `id, userId, householdId, parentId, name, icon, color, budgetAmount (cents/month), isEssential`
+
+### What's Missing
+
+- No extracted Pulse util — logic lives entirely in `pulse.get.ts` handler
+- No impulse check endpoint or UI
+- No `dismissedPatterns` column on `users` table (or `dismissed_patterns` table)
+- No `GET /api/subscriptions/unconfirmed` endpoint
+- No `POST /api/subscriptions/dismiss-pattern` endpoint
+- No `unconfirmedCount` in subscription summary response
+- No unconfirmed patterns panel on subscriptions page
+- No "Mark as recurring" action on transactions page
+- No dashboard nudge for unconfirmed recurring patterns
+- No `app/composables/useImpulse.ts`
+- No `app/components/ImpulseCheck.vue`
+
+---
+
+## 8.1 Database Migration — Dismissed Patterns
+
+**New table:** `dismissed_patterns`
+
+A small table is preferred over a JSON blob on `users` for queryability and clean separation.
+
+```typescript
+// server/database/schema.ts — add after subscriptions table
+export const dismissedPatterns = sqliteTable('dismissed_patterns', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id),
+  merchantName: text('merchant_name').notNull(),   // normalized merchant name
+  createdAt: text('created_at').notNull(),
+})
+
+export type DismissedPattern = typeof dismissedPatterns.$inferSelect
+```
+
+**Unique constraint:** `(userId, merchantName)` — a user can only dismiss a merchant once.
+
+**Checklist:**
+- [ ] Add `dismissedPatterns` table to `server/database/schema.ts`
+- [ ] Export `DismissedPattern` type
+- [ ] Run `npx drizzle-kit generate` to create migration
+- [ ] Verify migration auto-runs on startup
+
+---
+
+## 8.2 Extract Pulse Calculation Utility
+
+**File:** `server/utils/pulse.ts`
+
+The Pulse logic in `server/api/pulse.get.ts` must be extracted into a reusable utility so both the existing `pulse.get.ts` endpoint and the new `impulse/check.post.ts` can call it without duplication.
+
+**Exports:**
+
+```typescript
+interface PulseBreakdown {
+  checkingBalance: number        // cents
+  sharedCheckingBalance: number  // cents (household shared accounts)
+  upcomingBills: number          // cents (next 14 days)
+  minDebtPayments: number        // cents
+  savingsContributions: number   // cents
+  pendingTransactions: number    // cents
+}
+
+interface BudgetCategoryStatus {
+  categoryId: string
+  categoryName: string
+  budgetAmount: number    // cents
+  spent: number           // cents
+  remaining: number       // cents
+  percentUsed: number     // 0-100
+}
+
+interface PulseResult {
+  pulse: number                          // cents
+  isHousehold: boolean
+  breakdown: PulseBreakdown
+  budgetStatus: {
+    totalBudgeted: number               // cents
+    totalSpent: number                  // cents
+    percentUsed: number                 // 0-100
+    categories: BudgetCategoryStatus[]
+  }
+}
+
+// Core calculation — used by both pulse.get.ts and impulse/check.post.ts
+async function calculatePulse(db, userId: string, householdId: string | null): Promise<PulseResult>
+```
+
+**Implementation notes:**
+- Move the entire body of `pulse.get.ts`'s handler into `calculatePulse()`
+- `pulse.get.ts` becomes a thin wrapper: auth check → call `calculatePulse()` → serialize response (cents→dollars)
+- The impulse check endpoint will call `calculatePulse()` directly and work in cents internally
+
+**Checklist:**
+- [ ] Create `server/utils/pulse.ts`
+- [ ] Extract checking balance query (personal + shared household accounts)
+- [ ] Extract upcoming bills query (recurringExpenses, next 14 days)
+- [ ] Extract min debt payments calculation
+- [ ] Extract savings contributions query
+- [ ] Extract pending transactions query
+- [ ] Extract budget status calculation (per-category spend vs. budget)
+- [ ] Export `calculatePulse()`, `PulseResult`, `PulseBreakdown`, `BudgetCategoryStatus`
+- [ ] Refactor `server/api/pulse.get.ts` to call `calculatePulse()` (import via `../utils/pulse`)
+- [ ] Verify existing Pulse endpoint returns identical data after refactor
+
+---
+
+## 8.3 Impulse Check — Server API
 
 ### `POST /api/impulse/check` — Check a potential purchase
 
 **File:** `server/api/impulse/check.post.ts`
 
-Receives a hypothetical purchase and returns a personalised financial reality check using live data from the user's accounts, budgets, savings goals, and Pulse.
+Receives a hypothetical purchase and returns a personalized financial reality check using live data from the user's accounts, budgets, savings goals, and Pulse.
 
 **Request body:**
 ```typescript
@@ -1114,79 +235,175 @@ Receives a hypothetical purchase and returns a personalised financial reality ch
 
 **Implementation:**
 1. Auth via `requireUserSession(event)`
-2. Fetch the user's current Pulse (reuse pulse calculation logic)
-3. Fetch active budget category spend for `categoryId` (if provided) — remaining budget
-4. Fetch this month's total discretionary spending (non-fixed, non-bill categories)
-5. Fetch the closest savings goal by ETA — what impact does this purchase have on it?
-6. Calculate:
-   - `pulseAfter` — Pulse minus the purchase amount
-   - `budgetRemaining` — remaining in the chosen category after purchase (null if no category)
-   - `daysUntilNextPaycheck` — estimated from recurring income detection (best effort)
-   - `savingsGoalImpact` — how many days the closest goal is pushed back (rough estimate)
-7. Build a verdict and a plain-language message (see 8.2)
-8. Return the structured response
+2. Validate `amount` is a positive number
+3. Fetch `dbUser` from users table (need `householdId`)
+4. Call `calculatePulse(db, userId, householdId)` from extracted util
+5. Convert input `amount` to cents: `amountCents = Math.round(amount * 100)`
+6. If `categoryId` provided:
+   - Find matching category in `pulseResult.budgetStatus.categories`
+   - Calculate `budgetRemainingAfter = category.remaining - amountCents`
+   - Calculate `budgetUsedPercentAfter`
+7. Fetch this month's total discretionary spending:
+   - Sum negative transactions this month where category `isEssential = false`
+   - Exclude transactions on recurring/bill categories
+8. Fetch the closest savings goal by ETA:
+   - Query `savingsBuckets` where `targetDate IS NOT NULL` and `currentAmount < targetAmount`
+   - Sort by `targetDate` ascending, take first
+   - Calculate days delayed: `amountCents / monthlyContribution * 30` (rough estimate)
+9. Calculate verdict (see thresholds below)
+10. Generate plain-language message
+11. Return response (convert cents → dollars at boundary)
 
 **Response:**
 ```typescript
 {
   verdict: 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
+  amount: number                      // dollars (echo back)
+  pulseNow: number                    // dollars
+  pulseAfter: number                  // dollars
+  message: string                     // warm, plain-language summary (1–2 sentences)
+  details: {
+    budgetCategoryName: string | null
+    budgetRemaining: number | null    // dollars remaining in category AFTER purchase
+    budgetUsedPercent: number | null  // 0-100, AFTER purchase
+    savingsGoalName: string | null
+    savingsGoalDaysDelayed: number | null
+    monthlyDiscretionarySpent: number // dollars, this month so far
+  }
+}
+```
+
+**Verdict thresholds (evaluated in order, first match wins):**
+
+| Verdict | Condition |
+|---|---|
+| `not_now` | `pulseAfter <= 0` or `pulseNow <= 0` (already negative) |
+| `tight` | `pulseAfter > 0` but `pulseAfter < pulseNow * 0.3` |
+| `think_twice` | `pulseAfter < pulseNow * 0.6` OR budget category would exceed 100% |
+| `go_for_it` | All other cases (healthy room remaining) |
+
+**Message generation:**
+
+```typescript
+function buildMessage(verdict: string, pulseAfter: number, budgetExceeded: boolean): string {
+  const p = formatDollars(pulseAfter)
+  switch (verdict) {
+    case 'go_for_it':
+      return `You've got room for this. Your Pulse stays healthy at ${p} after.`
+    case 'think_twice':
+      return budgetExceeded
+        ? `This would push your budget over. Your Pulse lands at ${p} — doable, but keep an eye on that category.`
+        : `You can swing it, but it'll leave your Pulse at ${p} — a bit thin for the rest of the month.`
+    case 'tight':
+      return `This month is already stretched. Pulse would drop to ${p}. Maybe wait until next cycle?`
+    case 'not_now':
+      return pulseAfter <= 0
+        ? `This would put your Pulse in the red. Better to wait for a fresh cycle.`
+        : `Your Pulse is already at its limit. This one's better left for later.`
+  }
+}
+```
+
+**Import paths** (from `server/api/impulse/check.post.ts`):
+- `../../utils/pulse` → `calculatePulse`
+- `../../utils/db` → `useDB`
+- `../../database/schema` → `users, categories, savingsBuckets, transactions`
+
+**Checklist:**
+- [ ] Create `server/api/impulse/check.post.ts`
+- [ ] Validate `amount` > 0
+- [ ] Call `calculatePulse()` for current Pulse
+- [ ] Look up budget category spend if `categoryId` provided (from pulse result's `budgetStatus.categories`)
+- [ ] Query this month's discretionary spending (non-essential categories)
+- [ ] Query nearest savings goal by `targetDate`
+- [ ] Calculate `savingsGoalDaysDelayed` = `amountCents / monthlyContribution * 30`
+- [ ] Evaluate verdict thresholds in order
+- [ ] Generate plain-language message with `buildMessage()`
+- [ ] Return full response shape with cents→dollars conversion
+
+---
+
+## 8.4 Impulse Check — UI Widget
+
+The impulse check is accessed from a persistent button in the dashboard or nav — always one tap away. It opens a compact modal/sheet.
+
+### Entry Points
+
+1. **Pulse card button** — a soft caramel pill on the dashboard Pulse card: `[ ✦ Impulse Check ]`
+2. **Sidebar nav** — bottom of sidebar, subtle link (desktop only)
+3. **Mobile** — accessible from the "More" sheet in mobile bottom bar
+
+### `useImpulse()` Composable
+
+**File:** `app/composables/useImpulse.ts`
+
+```typescript
+interface ImpulseCheckResult {
+  verdict: 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
   amount: number
   pulseNow: number
   pulseAfter: number
-  message: string                   // warm, plain-language summary (1–2 sentences)
+  message: string
   details: {
     budgetCategoryName: string | null
-    budgetRemaining: number | null   // dollars remaining in category after purchase
+    budgetRemaining: number | null
     budgetUsedPercent: number | null
     savingsGoalName: string | null
     savingsGoalDaysDelayed: number | null
     monthlyDiscretionarySpent: number
   }
 }
+
+export function useImpulse() {
+  const open = ref(false)
+  const amount = ref<number | null>(null)
+  const description = ref('')
+  const categoryId = ref<string | null>(null)
+  const result = ref<ImpulseCheckResult | null>(null)
+  const checking = ref(false)
+
+  async function check(): Promise<void> {
+    if (!amount.value || amount.value <= 0) return
+    checking.value = true
+    try {
+      result.value = await $fetch('/api/impulse/check', {
+        method: 'POST',
+        body: {
+          amount: amount.value,
+          description: description.value || undefined,
+          categoryId: categoryId.value || undefined,
+        },
+      })
+    } catch (err) {
+      useToast().add({ title: 'Could not check impulse', color: 'red' })
+    } finally {
+      checking.value = false
+    }
+  }
+
+  function reset() {
+    amount.value = null
+    description.value = ''
+    categoryId.value = null
+    result.value = null
+  }
+
+  function toggle() {
+    open.value = !open.value
+    if (!open.value) reset()
+  }
+
+  return { open, amount, description, categoryId, result, checking, check, reset, toggle }
+}
 ```
 
-**Verdict thresholds:**
-| Verdict | Condition |
-|---|---|
-| `go_for_it` | `pulseAfter > pulseNow * 0.6` and budget not exceeded |
-| `think_twice` | `pulseAfter > pulseNow * 0.3` or budget slightly exceeded |
-| `tight` | `pulseAfter > 0` but `< pulseNow * 0.3` |
-| `not_now` | `pulseAfter <= 0` or Pulse is already negative |
+### `ImpulseCheck.vue` Component
 
-**Message examples (warm tone, not preachy):**
-- `go_for_it` → "You've got room for this. Your Pulse stays healthy at $420 after."
-- `think_twice` → "You can swing it, but it'll leave your Pulse at $85 — a bit thin for the rest of the month."
-- `tight` → "This month is already stretched. Pulse would drop to $30. Maybe wait until next cycle?"
-- `not_now` → "Your Pulse is already at its limit. This one's better left for later."
+**File:** `app/components/ImpulseCheck.vue`
 
-**Checklist:**
-- [ ] Create `server/api/impulse/check.post.ts`
-- [ ] Reuse or extract Pulse calculation into a shared util (avoid duplicating pulse logic)
-- [ ] Fetch budget category spend if `categoryId` provided
-- [ ] Fetch this month's discretionary spending total
-- [ ] Fetch the nearest savings goal by ETA
-- [ ] Calculate `pulseAfter`, `budgetRemaining`, `savingsGoalDaysDelayed`
-- [ ] Determine verdict based on thresholds
-- [ ] Generate plain-language message per verdict
-- [ ] Return full response shape
+A modal (UModal) with two states: input form → result panel.
 
----
-
-## 8.2 Impulse Check — UI Widget
-
-The impulse check is accessed from a persistent button in the dashboard or nav — always one tap away. It opens a compact modal/sheet.
-
-### Entry point
-
-A small floating action button on the dashboard, styled as a soft caramel pill:
-
-```
-[ ✦ Impulse Check ]
-```
-
-Also accessible from: nav (bottom of sidebar), or a quick-access button on the Pulse card.
-
-### Modal layout
+**Modal layout:**
 
 ```
 ┌──────────────────────────────────────────────────────┐
@@ -1217,163 +434,396 @@ Also accessible from: nav (bottom of sidebar), or a quick-access button on the P
 └──────────────────────────────────────────────────────┘
 ```
 
+**Component details:**
+- **Props:** none (uses `useImpulse()` composable internally, or receives it via provide/inject)
+- **Amount input:** `UInput` with `type="number"`, dollar prefix, auto-focus on modal open
+- **Description input:** `UInput` with placeholder "e.g. new headphones"
+- **Category dropdown:** `USelectMenu` populated from `useFetch('/api/categories')`, uses `buildGroupedLeafCategoryItems()` from `app/utils/categories.ts` for grouped display
+- **"Check It" button:** `UButton` with loading state bound to `checking`, disabled when `amount` is null/0
+- **Result panel:** conditionally rendered when `result` is not null, animated with CSS transition (smooth expand)
+
 **Verdict display:**
 
 | Verdict | Color | Icon | Tone |
 |---|---|---|---|
-| `go_for_it` | Warm green | ✦ | Encouraging |
-| `think_twice` | Amber | ⚠ | Gentle caution |
-| `tight` | Orange | ◈ | Honest, not alarming |
-| `not_now` | Muted red | ✕ | Firm, not shaming |
+| `go_for_it` | Warm green (`#4ade80` / `emerald`) | ✦ | Encouraging |
+| `think_twice` | Amber (`#fbbf24` / `amber`) | ⚠ | Gentle caution |
+| `tight` | Orange (`#fb923c` / `orange`) | ◈ | Honest, not alarming |
+| `not_now` | Muted red (`#f87171` / `red`) | ✕ | Firm, not shaming |
+
+**Result panel sections (all conditionally rendered):**
+1. **Verdict badge + message** — icon + colored text + plain-language message
+2. **Pulse before/after** — side-by-side: `Before: $620 → After: $420`
+3. **Budget impact** — only when `categoryId` was provided: category name, remaining dollars, progress bar with `budgetUsedPercent`
+4. **Savings goal impact** — only when a goal exists: `"New Laptop" pushed back ~3 days`
+5. **Discretionary spending** — `$X spent on non-essentials this month`
 
 **Interactions:**
 - Amount field auto-focuses on open
-- "Check It" → `POST /api/impulse/check` → animate in result section below
-- Result replaces previous result if user changes amount and re-checks
-- Close button or click-outside dismisses
+- "Check It" → `POST /api/impulse/check` → animate in result section below form
+- Changing amount and re-clicking "Check It" replaces previous result
+- Close button or click-outside dismisses and resets
 - Category dropdown populated from `GET /api/categories`
 
-**Composable:** `app/composables/useImpulse.ts`
-
-```typescript
-export function useImpulse() {
-  const open = ref(false)
-  const amount = ref<number | null>(null)
-  const description = ref('')
-  const categoryId = ref<string | null>(null)
-  const result = ref<ImpulseCheckResult | null>(null)
-  const checking = ref(false)
-
-  async function check(): Promise<void>
-  function reset(): void
-
-  return { open, amount, description, categoryId, result, checking, check, reset }
-}
-```
+**Styling notes:**
+- Modal background: warm dark (`#1a1410` range)
+- Verdict badge uses accent rail pattern (thin left border in verdict color)
+- Pulse before/after uses the same metric-chip style as dashboard
+- Progress bar matches budget page style
 
 **Checklist:**
 - [ ] Create `app/composables/useImpulse.ts`
 - [ ] Create `app/components/ImpulseCheck.vue` — modal with form + result panel
-- [ ] Amount input (number, dollar formatted)
-- [ ] Optional description text input
-- [ ] Optional category dropdown (reuse category list)
-- [ ] "Check It" button → call `check()` → show result
-- [ ] Animated result reveal (smooth expand, not jarring)
+- [ ] Amount input (UInput, number, dollar prefix, auto-focus)
+- [ ] Optional description text input (UInput)
+- [ ] Optional category dropdown (USelectMenu, grouped via `buildGroupedLeafCategoryItems()`)
+- [ ] "Check It" button → call `check()` → show result with smooth animation
 - [ ] Verdict badge with appropriate color + icon
-- [ ] Pulse before/after display
-- [ ] Budget remaining bar (only when category provided)
+- [ ] Pulse before/after display (metric-chip style)
+- [ ] Budget remaining bar (only when category provided, UProgress)
 - [ ] Savings goal impact line (only when a goal exists)
-- [ ] Add impulse check button to dashboard Pulse card
-- [ ] Add to sidebar nav (bottom, subtle)
+- [ ] Monthly discretionary spending stat
+- [ ] Close/reset behavior
 
 ---
 
-## 8.3 Recurring Detection Polish
+## 8.5 Impulse Check — Dashboard + Nav Integration
 
-Phase 2 added auto-detection of recurring transactions. This sub-phase improves the experience around managing and confirming those patterns.
+### Dashboard (`app/pages/index.vue`)
 
-### What's missing / rough today
+Add an impulse check trigger button to the Pulse card section. The Pulse card is the top/centerpiece section of the dashboard.
 
-- Detected recurring transactions show a generic indicator but offer no user control
-- False positives (one-time charges flagged as recurring) have no dismiss/ignore action
-- Missed patterns (real subscriptions not detected) have no "mark as recurring" action
-- No clear way to see all detected recurring items in one place outside the subscription tracker
-- Subscription tracker only shows subscriptions the user explicitly added or confirmed — not the pending detections backlog
-
-### 8.3.1 Unconfirmed Recurring Transactions Panel
-
-A new section on the Subscriptions page (or a dedicated modal from the dashboard) showing transactions flagged as recurring but not yet confirmed.
+**Button placement:** Below the Pulse number and breakdown toggle, as a soft caramel pill:
 
 ```
-Unconfirmed Recurring Patterns
-
-  Netflix                  $17.99 / month    [Add to Subscriptions]  [Not recurring]
-  Spotify                  $9.99 / month     [Add to Subscriptions]  [Not recurring]
-  LCBO #0234               $38 / ~6 weeks    [Add to Subscriptions]  [Not recurring]
+┌──────────────────────────────────────────┐
+│          Your Pulse                       │
+│            $620                           │
+│       [Show breakdown]                    │
+│                                           │
+│       [ ✦ Impulse Check ]                │
+└──────────────────────────────────────────┘
 ```
 
-- "Add to Subscriptions" → pre-fill the subscription form with detected values → user confirms
-- "Not recurring" → dismiss for this merchant/pattern, don't resurface it
-- Dismissed patterns stored in a `dismissed_recurring` preference (simple JSON blob on the user record, or a small table)
+**Implementation:**
+- Import `ImpulseCheck` component
+- Add `UButton` with `variant="soft"`, warm caramel color, opens the modal via `useImpulse().toggle()`
+- The `ImpulseCheck.vue` modal is rendered once in the page (or in `default.vue` layout for global access)
 
-### 8.3.2 `GET /api/subscriptions/unconfirmed` — Pending detections
+### Navigation (`app/layouts/default.vue`)
+
+**Desktop sidebar:** Add "Impulse Check" as a subtle link at the bottom of the sidebar, below the finance sub-nav:
+
+```typescript
+// In the sidebar/nav section, after existing links
+{ label: 'Impulse Check', icon: 'i-heroicons-sparkles', action: () => impulseCheck.toggle() }
+```
+
+This is not a route link — it's a button that opens the modal.
+
+**Mobile bottom bar:** Add to the "More" sheet (alongside Subscriptions, Savings, Debt, Household, Settings).
+
+**Implementation notes:**
+- The `ImpulseCheck.vue` component should be rendered in `default.vue` layout (once, globally) rather than per-page, so it's accessible from both nav and dashboard
+- `useImpulse()` is called in `default.vue` and the `open` ref controls the modal
+
+**Checklist:**
+- [ ] Add impulse check button to dashboard Pulse card in `app/pages/index.vue`
+- [ ] Render `ImpulseCheck.vue` in `app/layouts/default.vue` (global modal)
+- [ ] Add "Impulse Check" action button to desktop sidebar nav
+- [ ] Add "Impulse Check" to mobile "More" sheet
+- [ ] Wire all entry points to `useImpulse().toggle()`
+
+---
+
+## 8.6 Unconfirmed Recurring Patterns — Server API
+
+### `GET /api/subscriptions/unconfirmed` — Pending detections
 
 **File:** `server/api/subscriptions/unconfirmed.get.ts`
 
-Returns transactions that match recurring patterns but haven't been matched to a subscription yet.
+Returns transaction patterns that look recurring but haven't been confirmed as subscriptions. Reuses the detection algorithm from `detect.post.ts` but filters out confirmed subscriptions and dismissed patterns.
+
+**Implementation:**
+1. Auth via `requireUserSession(event)`
+2. Fetch user's accessible account IDs (personal + shared household)
+3. Fetch last 430 days of negative transactions (same as `detect.post.ts`)
+4. Group by `normalizedMerchantName::accountId`
+5. Apply same detection logic: amount consistency (60%+), interval regularity (60%+)
+6. Fetch user's confirmed subscriptions → extract normalized names
+7. Fetch user's dismissed patterns from `dismissed_patterns` table
+8. Filter out patterns that match a confirmed subscription name (via `namesLikelyMatch()`)
+9. Filter out patterns that match a dismissed merchant name
+10. Sort remaining by confidence (occurrences × recency)
+11. Return patterns
+
+**Note on code reuse:** The detection logic in `detect.post.ts` (lines 42–117) should be extracted into a shared function in `server/utils/subscriptions.ts` so both `detect.post.ts` and `unconfirmed.get.ts` can call it. The extracted function returns all detected patterns; each endpoint applies its own filtering.
+
+**New utility in `server/utils/subscriptions.ts`:**
+```typescript
+interface DetectedPattern {
+  merchantName: string            // normalized
+  estimatedAmount: number         // median amount in cents
+  estimatedFrequency: 'monthly' | 'weekly' | 'yearly' | 'irregular'
+  confidence: number              // 0-1
+  occurrences: number
+  lastSeen: string                // ISO date
+  sampleTransactionIds: string[]
+  accountId: string
+}
+
+// Extract from detect.post.ts
+async function detectRecurringPatterns(
+  db, userId: string, accountIds: string[]
+): Promise<DetectedPattern[]>
+```
 
 **Response:**
 ```typescript
 {
   patterns: Array<{
     merchantName: string
-    estimatedAmount: number     // median amount
-    estimatedFrequency: string  // 'monthly' | 'weekly' | 'annual' | 'irregular'
-    occurrences: number         // how many times seen
-    lastSeen: string            // ISO date
+    estimatedAmount: number         // dollars (converted from cents)
+    estimatedFrequency: 'monthly' | 'weekly' | 'yearly' | 'irregular'
+    occurrences: number
+    lastSeen: string                // ISO date
     sampleTransactionIds: string[]
   }>
 }
 ```
 
+**Import paths** (from `server/api/subscriptions/unconfirmed.get.ts`):
+- `../../utils/subscriptions` → `detectRecurringPatterns, namesLikelyMatch, normalizeMerchantName`
+- `../../utils/db` → `useDB`
+- `../../database/schema` → `subscriptions, dismissedPatterns, transactions, accounts`
+
 **Checklist:**
+- [ ] Extract detection logic from `detect.post.ts` into `detectRecurringPatterns()` in `server/utils/subscriptions.ts`
+- [ ] Refactor `detect.post.ts` to call extracted function
 - [ ] Create `server/api/subscriptions/unconfirmed.get.ts`
-- [ ] Reuse or extend existing recurring detection logic
-- [ ] Exclude merchants already matched to a confirmed subscription
-- [ ] Exclude merchants the user has dismissed
-- [ ] Return patterns sorted by confidence (occurrences × recency)
-
-### 8.3.3 `POST /api/subscriptions/dismiss-pattern` — Dismiss a recurring pattern
-
-**File:** `server/api/subscriptions/dismiss-pattern.post.ts`
-
-Stores a dismissal so the merchant/pattern doesn't resurface.
-
-**Request body:** `{ merchantName: string }`
-
-**Checklist:**
-- [ ] Create dismiss endpoint
-- [ ] Store in `users.dismissedPatterns` (JSON text column) or a small `dismissed_patterns` table
-- [ ] Return updated dismissal list
-
-### 8.3.4 Manual "Mark as Recurring" on Transactions
-
-On the transactions page, add a context action to manually flag a transaction as recurring. Opens the subscription add modal pre-filled with the merchant name and amount.
-
-**Checklist:**
-- [ ] Add "Mark as recurring" action to transaction row context menu / swipe action
-- [ ] Pre-fill subscription form: `name = merchant`, `amount = transaction amount`, `billingCycle = monthly` (user can change)
-- [ ] On confirm, creates subscription record and dismisses the merchant from unconfirmed patterns
-
-### 8.3.5 Dashboard "Recurring" nudge
-
-If there are unconfirmed recurring patterns, show a subtle nudge on the dashboard:
-
-```
-3 recurring patterns detected — Review them →
-```
-
-Links to the subscriptions page with the unconfirmed panel highlighted.
-
-**Checklist:**
-- [ ] Add unconfirmed count to `GET /api/subscriptions/summary` response
-- [ ] Show nudge on dashboard when count > 0
-- [ ] Nudge links to `/subscriptions?review=recurring`
-- [ ] Subscriptions page auto-scrolls to / highlights the unconfirmed panel when `?review=recurring` is present
+- [ ] Fetch confirmed subscription names for exclusion
+- [ ] Fetch dismissed patterns for exclusion
+- [ ] Filter and return unconfirmed patterns sorted by confidence
+- [ ] Convert cents → dollars in response
 
 ---
 
-## Build Order (Phase 8)
+### `POST /api/subscriptions/dismiss-pattern` — Dismiss a recurring pattern
 
-### Step 1: Impulse Check API (8.1)
-Extract Pulse logic into a shared util if not already, create `check.post.ts`.
+**File:** `server/api/subscriptions/dismiss-pattern.post.ts`
+
+Stores a dismissal so the merchant/pattern doesn't resurface in unconfirmed patterns.
+
+**Request body:**
+```typescript
+{
+  merchantName: string   // will be normalized before storage
+}
+```
+
+**Implementation:**
+1. Auth via `requireUserSession(event)`
+2. Validate `merchantName` is non-empty
+3. Normalize the merchant name via `normalizeMerchantName()`
+4. Check if already dismissed (idempotent — don't error on duplicate)
+5. Insert into `dismissed_patterns` table
+6. Return success
+
+**Response:**
+```typescript
+{
+  dismissed: {
+    id: string
+    merchantName: string    // normalized
+    createdAt: string
+  }
+}
+```
+
+**Import paths** (from `server/api/subscriptions/dismiss-pattern.post.ts`):
+- `../../utils/subscriptions` → `normalizeMerchantName`
+- `../../utils/db` → `useDB`
+- `../../database/schema` → `dismissedPatterns`
+
+**Checklist:**
+- [ ] Create `server/api/subscriptions/dismiss-pattern.post.ts`
+- [ ] Validate merchantName non-empty
+- [ ] Normalize merchant name
+- [ ] Upsert into `dismissed_patterns` table (ignore if exists)
+- [ ] Return dismissed record
+
+---
+
+### Update `GET /api/subscriptions/summary` — Add unconfirmed count
+
+**File:** `server/api/subscriptions/summary.get.ts`
+
+Add `unconfirmedCount` to the existing summary response so the dashboard can show a nudge.
+
+**Implementation:**
+- After existing summary queries, call `detectRecurringPatterns()` with the same filtering as `unconfirmed.get.ts`
+- Count the remaining unconfirmed patterns
+- Add `unconfirmedCount: number` to response
+
+**Performance note:** The detection scan queries 430 days of transactions. To keep the summary endpoint fast, consider caching the count or doing a lighter query. Options:
+1. **Simple approach (recommended for now):** Run the full detection, count results. The 430-day scan is already fast for typical user volumes.
+2. **Future optimization:** Cache unconfirmed count in a user-level field, invalidated on new sync or subscription change.
+
+**Updated response (additions only):**
+```typescript
+{
+  // ... existing fields (activeCount, flaggedCount, staleCount, cancelledCount, etc.)
+  unconfirmedCount: number   // NEW — number of unconfirmed recurring patterns
+}
+```
+
+**Checklist:**
+- [ ] Update `server/api/subscriptions/summary.get.ts`
+- [ ] Call `detectRecurringPatterns()` and apply exclusion filters
+- [ ] Add `unconfirmedCount` to response
+- [ ] Verify existing summary fields unchanged
+
+---
+
+## 8.7 Unconfirmed Recurring Patterns — UI
+
+### Subscriptions Page Panel (`app/pages/subscriptions.vue`)
+
+Add an "Unconfirmed Recurring Patterns" section to the subscriptions page. Positioned above the main subscriptions list.
+
+**Layout:**
+```
+┌──────────────────────────────────────────────────────┐
+│  Unconfirmed Recurring Patterns                   3  │
+│                                                       │
+│  ┌─────────────────────────────────────────────────┐  │
+│  │ Netflix           $17.99 / month                │  │
+│  │ 4 occurrences · Last seen Mar 5                 │  │
+│  │              [Add to Subscriptions] [Dismiss]   │  │
+│  ├─────────────────────────────────────────────────┤  │
+│  │ Spotify           $9.99 / month                 │  │
+│  │ 6 occurrences · Last seen Mar 1                 │  │
+│  │              [Add to Subscriptions] [Dismiss]   │  │
+│  ├─────────────────────────────────────────────────┤  │
+│  │ LCBO #0234        $38.00 / irregular            │  │
+│  │ 3 occurrences · Last seen Feb 20                │  │
+│  │              [Add to Subscriptions] [Dismiss]   │  │
+│  └─────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────┘
+```
+
+**Interactions:**
+- **"Add to Subscriptions"** → Opens existing subscription creation modal, pre-filled:
+  - `name` = `merchantName`
+  - `amount` = `estimatedAmount` (dollars)
+  - `frequency` = `estimatedFrequency` (map `'irregular'` → `'monthly'` as default, user can change)
+  - User confirms → creates subscription via `POST /api/subscriptions`
+  - On success, pattern disappears from unconfirmed list (refresh data)
+- **"Dismiss"** → `POST /api/subscriptions/dismiss-pattern` → pattern disappears immediately (optimistic update)
+- **Auto-scroll:** When URL has `?review=recurring`, auto-scroll to this section and briefly highlight it (subtle pulse animation)
+
+**Data fetching:**
+- `useFetch('/api/subscriptions/unconfirmed')` — separate from the main subscriptions list
+- Section is hidden when `patterns.length === 0`
+
+**Checklist:**
+- [ ] Add unconfirmed patterns section to `app/pages/subscriptions.vue`
+- [ ] Fetch from `GET /api/subscriptions/unconfirmed`
+- [ ] Display each pattern: merchant name, amount, frequency, occurrences, last seen
+- [ ] "Add to Subscriptions" → pre-fill subscription form modal
+- [ ] "Dismiss" → POST dismiss-pattern → optimistic removal from list
+- [ ] Auto-scroll + highlight when `?review=recurring` query param present
+- [ ] Hide section when no patterns exist
+- [ ] Accent rail styling on section header (warm caramel left border)
+
+---
+
+### "Mark as Recurring" on Transactions Page (`app/pages/transactions.vue`)
+
+Add a context action on transaction rows to manually flag a transaction as a subscription.
+
+**Implementation:**
+- Add a "Mark as recurring" option to the transaction row's action menu (likely a dropdown or `...` menu)
+- On click, opens the subscription creation modal pre-filled with:
+  - `name` = transaction's `description` (or merchant name if available)
+  - `amount` = absolute value of transaction amount (dollars)
+  - `frequency` = `'monthly'` (default, user can change)
+  - `accountId` = transaction's account
+- On subscription creation success:
+  - Auto-dismiss the merchant from unconfirmed patterns (call `POST /api/subscriptions/dismiss-pattern` with normalized name)
+  - Show toast: "Subscription added"
+
+**Note:** This action should only appear on expense transactions (negative amounts), not on income.
+
+**Checklist:**
+- [ ] Add "Mark as recurring" action to transaction row dropdown/menu in `app/pages/transactions.vue`
+- [ ] Only show on expense transactions (amount < 0)
+- [ ] Pre-fill subscription form with transaction data
+- [ ] On confirm, create subscription + auto-dismiss pattern
+- [ ] Show success toast
+
+---
+
+### Dashboard Recurring Nudge (`app/pages/index.vue`)
+
+If there are unconfirmed recurring patterns, show a subtle nudge on the dashboard.
+
+**Placement:** Below the subscriptions snapshot section (or inline within it).
+
+**Layout:**
+```
+┌──────────────────────────────────────────────────────┐
+│  ◈  3 recurring patterns detected — Review them →    │
+└──────────────────────────────────────────────────────┘
+```
+
+**Implementation:**
+- The subscription summary fetch (`GET /api/subscriptions/summary`) already returns `unconfirmedCount` (added in 8.6)
+- Conditionally render the nudge when `unconfirmedCount > 0`
+- Clicking links to `/subscriptions?review=recurring`
+- Style: subtle, warm-toned banner with accent rail (left border), not alarming
+
+**Checklist:**
+- [ ] Add recurring nudge to `app/pages/index.vue` dashboard
+- [ ] Show when `unconfirmedCount > 0` from subscription summary
+- [ ] Link to `/subscriptions?review=recurring`
+- [ ] Warm, subtle styling (not alarming)
+- [ ] Hide when count is 0
+
+---
+
+## Build Order
+
+Steps ordered for incremental delivery and testability.
+
+### Step 1: Schema + Migration (8.1)
+Add dismissed patterns table. Generate migration.
 
 **Files created/modified:**
-- `server/api/impulse/check.post.ts`
-- `server/utils/pulse.ts` (extract from `pulse.get.ts` if needed)
+- `server/database/schema.ts` — add `dismissedPatterns` table + type export
+- `server/database/migrations/` — new migration (auto-generated)
 
-### Step 2: Impulse Check UI (8.2)
-Build the modal component and wire into the dashboard.
+### Step 2: Extract Pulse Utility (8.2)
+Extract Pulse calculation into shared util. Refactor existing endpoint.
+
+**Files created:**
+- `server/utils/pulse.ts`
+
+**Files modified:**
+- `server/api/pulse.get.ts` — refactor to call `calculatePulse()`
+
+**Verify:** Existing Pulse endpoint returns identical data.
+
+### Step 3: Impulse Check API (8.3)
+Create the impulse check endpoint using the extracted Pulse utility.
+
+**Files created:**
+- `server/api/impulse/check.post.ts`
+
+**Verify:** POST with amount returns verdict, pulse before/after, details.
+
+### Step 4: Impulse Check UI (8.4 + 8.5)
+Build the modal component, composable, and wire into dashboard + nav.
 
 **Files created:**
 - `app/composables/useImpulse.ts`
@@ -1381,49 +831,73 @@ Build the modal component and wire into the dashboard.
 
 **Files modified:**
 - `app/pages/index.vue` — add impulse check button to Pulse card
-- `app/layouts/default.vue` — add sidebar entry
+- `app/layouts/default.vue` — render global modal + add sidebar/mobile entry
 
-### Step 3: Unconfirmed Recurring API (8.3.1–8.3.3)
-Extend recurring detection to expose unconfirmed patterns and dismissals.
+### Step 5: Extract Detection Logic + Unconfirmed API (8.6)
+Extract recurring detection into shared function, create unconfirmed + dismiss endpoints, update summary.
 
 **Files created:**
 - `server/api/subscriptions/unconfirmed.get.ts`
 - `server/api/subscriptions/dismiss-pattern.post.ts`
 
 **Files modified:**
+- `server/utils/subscriptions.ts` — add `detectRecurringPatterns()` function
+- `server/api/subscriptions/detect.post.ts` — refactor to call extracted function
 - `server/api/subscriptions/summary.get.ts` — add `unconfirmedCount`
 
-### Step 4: Recurring UI (8.3.4–8.3.5)
-Add the unconfirmed panel to subscriptions, mark-as-recurring on transactions, and dashboard nudge.
+### Step 6: Recurring UI (8.7)
+Add unconfirmed panel to subscriptions, mark-as-recurring on transactions, dashboard nudge.
 
 **Files modified:**
-- `app/pages/subscriptions.vue` — unconfirmed patterns panel
-- `app/pages/transactions.vue` — "Mark as recurring" action
-- `app/pages/index.vue` — recurring nudge
+- `app/pages/subscriptions.vue` — unconfirmed patterns panel + auto-scroll
+- `app/pages/transactions.vue` — "Mark as recurring" action on transaction rows
+- `app/pages/index.vue` — recurring nudge banner
 
-### Step 5: Testing + Polish
+### Step 7: Testing + Polish
 - [ ] Enter a purchase amount → verify verdict matches expected thresholds
 - [ ] Enter amount that exceeds Pulse → verify `not_now` verdict and correct message tone
+- [ ] Enter amount with `pulseAfter` between 0 and 30% → verify `tight` verdict
+- [ ] Enter amount with `pulseAfter` between 30% and 60% → verify `think_twice` verdict
+- [ ] Enter amount with `pulseAfter` above 60% → verify `go_for_it` verdict
 - [ ] Enter amount with a category → verify budget remaining shown correctly
+- [ ] Enter amount that exceeds category budget → verify `think_twice` fires even if Pulse is healthy
 - [ ] Verify savings goal delay is calculated (or gracefully absent if no goals)
+- [ ] Verify Pulse endpoint still returns identical data after refactor
 - [ ] Unconfirmed patterns panel shows only non-subscription, non-dismissed merchants
 - [ ] "Add to Subscriptions" pre-fills subscription form correctly
-- [ ] "Not recurring" dismisses and hides pattern — doesn't reappear on refresh
-- [ ] "Mark as recurring" on transaction opens subscription form pre-filled
-- [ ] Dashboard nudge appears when unconfirmed count > 0
+- [ ] "Not recurring" / dismiss → pattern disappears immediately, doesn't reappear on refresh
+- [ ] "Mark as recurring" on transaction row opens subscription form pre-filled
+- [ ] After confirming subscription from "Mark as recurring", pattern auto-dismissed
+- [ ] Dashboard nudge appears when `unconfirmedCount > 0`
 - [ ] Dashboard nudge disappears after all patterns confirmed or dismissed
-- [ ] Impulse check modal is accessible from dashboard and sidebar
-- [ ] Responsive layout check (modal on mobile)
+- [ ] Clicking nudge navigates to `/subscriptions?review=recurring`
+- [ ] Subscriptions page auto-scrolls to unconfirmed panel when `?review=recurring`
+- [ ] Impulse check modal accessible from dashboard Pulse card
+- [ ] Impulse check modal accessible from sidebar nav
+- [ ] Impulse check modal accessible from mobile "More" sheet
+- [ ] Responsive layout check (modal on mobile — full-width, stacked)
+- [ ] All existing subscription, transaction, and Pulse functionality unaffected
 
 ---
 
 ## Definition of Done (Phase 8)
 
-- [ ] Impulse check modal accessible from dashboard and nav
-- [ ] Check returns verdict, pulse before/after, budget impact, savings goal impact
+- [ ] `dismissed_patterns` table created with migration
+- [ ] Pulse calculation extracted to `server/utils/pulse.ts` — shared by pulse endpoint and impulse check
+- [ ] Existing Pulse endpoint returns identical data after refactor
+- [ ] `POST /api/impulse/check` returns verdict, pulse before/after, budget impact, savings goal impact
+- [ ] Verdict thresholds are correct: `not_now` → `tight` → `think_twice` → `go_for_it`
 - [ ] Verdict tone is warm and non-judgmental across all four states
-- [ ] Unconfirmed recurring patterns visible and actionable on subscriptions page
-- [ ] Patterns can be confirmed (→ subscription) or dismissed (→ never resurfaces)
-- [ ] Transactions page has "Mark as recurring" action
-- [ ] Dashboard shows nudge when unconfirmed patterns exist
-- [ ] All existing subscription and transaction functionality unaffected
+- [ ] Impulse check modal accessible from dashboard, sidebar, and mobile nav
+- [ ] Modal has amount input, optional description, optional category dropdown
+- [ ] Result panel shows verdict badge, pulse before/after, budget bar, savings impact
+- [ ] Recurring detection logic extracted to `detectRecurringPatterns()` in subscriptions utils
+- [ ] `GET /api/subscriptions/unconfirmed` returns patterns excluding confirmed + dismissed
+- [ ] `POST /api/subscriptions/dismiss-pattern` stores normalized merchant dismissal
+- [ ] `GET /api/subscriptions/summary` includes `unconfirmedCount`
+- [ ] Unconfirmed recurring patterns panel on subscriptions page with confirm + dismiss actions
+- [ ] "Add to Subscriptions" from unconfirmed panel pre-fills subscription form
+- [ ] "Mark as recurring" action on transaction rows pre-fills subscription form
+- [ ] Dashboard shows nudge when unconfirmed patterns exist, links to subscriptions page
+- [ ] All existing subscription, transaction, and Pulse functionality unaffected
+- [ ] Solo users (no subscriptions, no patterns) see no errors or empty panels

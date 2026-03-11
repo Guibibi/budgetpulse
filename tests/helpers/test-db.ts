@@ -12,6 +12,7 @@ const MIGRATIONS = [
   '0004_savings_backfill.sql',
   '0005_magenta_psylocke.sql',
   '0006_grouped_categories.sql',
+  '0007_dizzy_doomsday.sql',
 ]
 
 export function createTestDb() {

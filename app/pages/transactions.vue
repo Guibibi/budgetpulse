@@ -205,21 +205,21 @@
                 </span>
               </template>
               <template #categoryName-cell="{ row }">
-                <span
-                  v-if="row.original.categoryName"
-                  class="truncate text-[0.82rem] text-gray-200"
-                  :title="row.original.categoryName"
-                >{{ row.original.categoryName }}</span>
-                <UButton
-                  v-else
-                  size="xs"
-                  variant="soft"
-                  color="neutral"
-                  icon="i-heroicons-tag"
-                  @click="openCategoryModal(row.original)"
-                >
-                  Set category
-                </UButton>
+                <div class="tx-category-cell">
+                  <span
+                    v-if="row.original.categoryName"
+                    class="truncate text-[0.82rem] text-gray-200"
+                    :title="row.original.categoryName"
+                  >{{ row.original.categoryName }}</span>
+                  <USelect
+                    v-else
+                    :model-value="transactionCategoryValue(row.original)"
+                    :items="categorySelectOptions"
+                    class="tx-category-select"
+                    :disabled="isAssigningCategory(row.original.id)"
+                    @update:model-value="updateTransactionCategory(row.original, $event)"
+                  />
+                </div>
               </template>
               <template #accountName-cell="{ row }">
                 <div class="text-[0.82rem]">
@@ -288,7 +288,17 @@
                   </div>
                   <div>
                     <dt class="text-gray-500">Category</dt>
-                    <dd class="mt-1 text-gray-200">{{ tx.categoryName ?? 'Uncategorized' }}</dd>
+                    <dd class="mt-1 text-gray-200">
+                      <span v-if="tx.categoryName">{{ tx.categoryName }}</span>
+                      <USelect
+                        v-else
+                        :model-value="transactionCategoryValue(tx)"
+                        :items="categorySelectOptions"
+                        class="tx-category-select tx-category-select-mobile"
+                        :disabled="isAssigningCategory(tx.id)"
+                        @update:model-value="updateTransactionCategory(tx, $event)"
+                      />
+                    </dd>
                   </div>
                   <div>
                     <dt class="text-gray-500">Account</dt>
@@ -317,18 +327,18 @@
                 </div>
 
                 <div class="mt-3 flex flex-wrap gap-2">
-                  <UButton
-                    v-if="!tx.categoryName"
-                    size="xs"
-                    variant="soft"
-                    color="neutral"
-                    icon="i-heroicons-tag"
-                    @click="openCategoryModal(tx)"
-                  >
-                    Categorize
-                  </UButton>
                   <UButton size="xs" color="neutral" variant="soft" icon="i-heroicons-pencil-square" @click="openEditModal(tx)">
                     Edit
+                  </UButton>
+                  <UButton
+                    v-if="tx.amount < 0"
+                    size="xs"
+                    color="neutral"
+                    variant="soft"
+                    icon="i-heroicons-arrow-path-rounded-square"
+                    @click="openMarkAsRecurring(tx)"
+                  >
+                    Mark recurring
                   </UButton>
                   <UButton size="xs" color="error" variant="soft" icon="i-heroicons-trash" @click="confirmDelete(tx)">
                     Delete
@@ -409,24 +419,6 @@
       </template>
     </UModal>
 
-    <!-- Assign Category Modal -->
-    <UModal v-model:open="showCategoryModal" title="Set Category" class="bp-modal-compact">
-      <template #body>
-        <UFormField label="Category">
-          <USelect
-            v-model="categoryAssignId"
-            :items="categorySelectOptions"
-            placeholder="Select category"
-          />
-        </UFormField>
-        <p v-if="categoryError" class="text-red-500 text-sm mt-2">{{ categoryError }}</p>
-        <div class="flex justify-end gap-2 mt-4">
-          <UButton variant="outline" @click="showCategoryModal = false">Cancel</UButton>
-          <UButton :loading="assigningCategory" @click="assignCategory">Save Category</UButton>
-        </div>
-      </template>
-    </UModal>
-
     <!-- Delete Confirmation Modal -->
     <UModal v-model:open="showDeleteModal" title="Delete Transaction">
       <template #body>
@@ -442,6 +434,40 @@
       </template>
     </UModal>
 
+    <UModal v-model:open="showRecurringModal" title="Mark as recurring" class="bp-modal-compact">
+      <template #body>
+        <form class="space-y-4" @submit.prevent="createRecurringSubscription">
+          <UFormField label="Name" required>
+            <UInput v-model="recurringForm.name" />
+          </UFormField>
+
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <UFormField label="Amount" required>
+              <UInput v-model.number="recurringForm.amount" type="number" min="0.01" step="0.01" />
+            </UFormField>
+            <UFormField label="Frequency" required>
+              <USelect v-model="recurringForm.frequency" :items="recurringFrequencyOptions" />
+            </UFormField>
+          </div>
+
+          <UFormField label="Account" required>
+            <USelect v-model="recurringForm.accountId" :items="recurringAccountOptions" />
+          </UFormField>
+
+          <UFormField label="Category">
+            <USelect v-model="recurringForm.categoryId" :items="recurringCategoryOptions" />
+          </UFormField>
+
+          <p v-if="recurringError" class="text-sm text-red-500">{{ recurringError }}</p>
+
+          <div class="flex justify-end gap-2">
+            <UButton type="button" variant="outline" color="neutral" @click="showRecurringModal = false">Cancel</UButton>
+            <UButton type="submit" :loading="creatingRecurring">Add Subscription</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+
     <div
       v-if="contextMenuOpen && contextMenuTransaction"
       ref="contextMenuRef"
@@ -452,6 +478,15 @@
       <button type="button" class="tx-context-item" @click="openEditFromContextMenu">
         <UIcon name="i-heroicons-pencil-square" class="h-4 w-4" />
         Edit transaction
+      </button>
+      <button
+        v-if="canContextMarkRecurring"
+        type="button"
+        class="tx-context-item"
+        @click="openMarkRecurringFromContextMenu"
+      >
+        <UIcon name="i-heroicons-arrow-path-rounded-square" class="h-4 w-4" />
+        Mark as recurring
       </button>
       <button type="button" class="tx-context-item tx-context-item-danger" @click="openDeleteFromContextMenu">
         <UIcon name="i-heroicons-trash" class="h-4 w-4" />
@@ -473,6 +508,7 @@ const route = useRoute()
 const SELECT_CATEGORY_VALUE = '__select_category__'
 const ALL_ACCOUNTS_VALUE = '__all_accounts__'
 const ALL_CATEGORIES_VALUE = '__all_categories__'
+const NO_RECURRING_CATEGORY_VALUE = '__no_recurring_category__'
 
 interface Transaction {
   id: string
@@ -702,6 +738,22 @@ const categorySelectOptions = computed(() =>
   }),
 )
 
+const recurringAccountOptions = computed(() =>
+  accounts.value.map(account => ({ label: account.name, value: account.id })),
+)
+
+const recurringCategoryOptions = computed(() =>
+  buildGroupedLeafCategoryItems(categories.value, {
+    emptyOption: { label: 'No category', value: NO_RECURRING_CATEGORY_VALUE },
+  }),
+)
+
+const recurringFrequencyOptions = [
+  { label: 'Monthly', value: 'monthly' },
+  { label: 'Weekly', value: 'weekly' },
+  { label: 'Yearly', value: 'yearly' },
+]
+
 const categoryBudgetContext = ref<CategoryBudgetContext | null>(null)
 
 // Add/Edit modal
@@ -709,12 +761,7 @@ const showModal = ref(false)
 const editingTransaction = ref<Transaction | null>(null)
 const submitError = ref('')
 
-// Category assignment modal
-const showCategoryModal = ref(false)
-const categoryTargetTransaction = ref<Transaction | null>(null)
-const categoryAssignId = ref(SELECT_CATEGORY_VALUE)
-const assigningCategory = ref(false)
-const categoryError = ref('')
+const assigningCategoryByTransactionId = ref<Record<string, boolean>>({})
 
 // Delete modal
 const showDeleteModal = ref(false)
@@ -726,6 +773,17 @@ const contextMenuX = ref(0)
 const contextMenuY = ref(0)
 const contextMenuTransaction = ref<Transaction | null>(null)
 const contextMenuRef = ref<HTMLElement | null>(null)
+const showRecurringModal = ref(false)
+const creatingRecurring = ref(false)
+const recurringError = ref('')
+const recurringSourceTransaction = ref<Transaction | null>(null)
+const recurringForm = ref({
+  name: '',
+  amount: 0,
+  frequency: 'monthly' as 'monthly' | 'weekly' | 'yearly',
+  accountId: '',
+  categoryId: NO_RECURRING_CATEGORY_VALUE,
+})
 
 function formatDollars(value: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value)
@@ -772,12 +830,16 @@ function closeRowContextMenu() {
   contextMenuTransaction.value = null
 }
 
+const canContextMarkRecurring = computed(() =>
+  Boolean(contextMenuTransaction.value && contextMenuTransaction.value.amount < 0),
+)
+
 function openRowContextMenu(event: Event, row: { original: Transaction }) {
   const mouseEvent = event as MouseEvent
   mouseEvent.preventDefault()
 
   const width = 196
-  const height = 96
+  const height = row.original.amount < 0 ? 136 : 96
   const padding = 10
   const maxX = window.innerWidth - width - padding
   const maxY = window.innerHeight - height - padding
@@ -800,6 +862,13 @@ function openDeleteFromContextMenu() {
   const tx = contextMenuTransaction.value
   closeRowContextMenu()
   confirmDelete(tx)
+}
+
+function openMarkRecurringFromContextMenu() {
+  if (!contextMenuTransaction.value) return
+  const tx = contextMenuTransaction.value
+  closeRowContextMenu()
+  openMarkAsRecurring(tx)
 }
 
 function toDateValue(value: string): DateValue | undefined {
@@ -842,6 +911,35 @@ function transactionToForm(tx: Transaction) {
     accountId: tx.accountId,
     categoryId: tx.categoryId,
   }
+}
+
+function transactionCategoryValue(tx: Transaction): string {
+  return tx.categoryId ?? SELECT_CATEGORY_VALUE
+}
+
+function normalizeSelectValue(value: unknown): string | null {
+  if (typeof value === 'string') return value
+
+  if (value && typeof value === 'object' && 'value' in value) {
+    const candidate = (value as { value?: unknown }).value
+    if (typeof candidate === 'string') return candidate
+    return candidate != null ? String(candidate) : null
+  }
+
+  return value != null ? String(value) : null
+}
+
+function setAssigningCategory(transactionId: string, inProgress: boolean) {
+  if (inProgress) {
+    assigningCategoryByTransactionId.value[transactionId] = true
+    return
+  }
+
+  delete assigningCategoryByTransactionId.value[transactionId]
+}
+
+function isAssigningCategory(transactionId: string): boolean {
+  return Boolean(assigningCategoryByTransactionId.value[transactionId])
 }
 
 function clearFilters() {
@@ -951,6 +1049,72 @@ function openEditModal(tx: Transaction) {
   showModal.value = true
 }
 
+function openMarkAsRecurring(tx: Transaction) {
+  if (tx.amount >= 0) return
+
+  recurringSourceTransaction.value = tx
+  recurringError.value = ''
+  recurringForm.value = {
+    name: tx.description,
+    amount: Math.abs(tx.amount),
+    frequency: 'monthly',
+    accountId: tx.accountId,
+    categoryId: tx.categoryId ?? NO_RECURRING_CATEGORY_VALUE,
+  }
+  showRecurringModal.value = true
+}
+
+async function createRecurringSubscription() {
+  if (!recurringSourceTransaction.value) return
+
+  if (!recurringForm.value.name.trim()) {
+    recurringError.value = 'Enter a subscription name.'
+    return
+  }
+
+  if (!Number.isFinite(recurringForm.value.amount) || recurringForm.value.amount <= 0) {
+    recurringError.value = 'Enter an amount greater than 0.'
+    return
+  }
+
+  creatingRecurring.value = true
+  recurringError.value = ''
+
+  try {
+    await $fetch('/api/subscriptions', {
+      method: 'POST',
+      body: {
+        name: recurringForm.value.name.trim(),
+        amount: recurringForm.value.amount,
+        frequency: recurringForm.value.frequency,
+        accountId: recurringForm.value.accountId,
+        categoryId: recurringForm.value.categoryId === NO_RECURRING_CATEGORY_VALUE
+          ? undefined
+          : recurringForm.value.categoryId,
+        isHousehold: recurringSourceTransaction.value.isSharedAccount || undefined,
+      },
+    })
+
+    try {
+      await $fetch('/api/subscriptions/dismiss-pattern', {
+        method: 'POST',
+        body: { merchantName: recurringSourceTransaction.value.description },
+      })
+    } catch {
+      // Dismissal failure should not block subscription creation success.
+    }
+
+    showRecurringModal.value = false
+    recurringSourceTransaction.value = null
+    toast.add({ title: 'Subscription added' })
+  } catch (error: unknown) {
+    const e = error as { data?: { statusMessage?: string } }
+    recurringError.value = e?.data?.statusMessage ?? 'Could not add this subscription. Try again.'
+  } finally {
+    creatingRecurring.value = false
+  }
+}
+
 async function handleTransactionSubmit(data: {
   description: string
   amount: number
@@ -979,25 +1143,20 @@ async function handleTransactionSubmit(data: {
   }
 }
 
-function openCategoryModal(tx: Transaction) {
-  categoryTargetTransaction.value = tx
-  categoryAssignId.value = tx.categoryId ?? SELECT_CATEGORY_VALUE
-  categoryError.value = ''
-  showCategoryModal.value = true
-}
+async function updateTransactionCategory(tx: Transaction, nextValue: unknown) {
+  const nextCategoryId = normalizeSelectValue(nextValue)
+  if (!nextCategoryId || nextCategoryId === SELECT_CATEGORY_VALUE || nextCategoryId === tx.categoryId) return
+  if (isAssigningCategory(tx.id)) return
 
-async function assignCategory() {
-  if (!categoryTargetTransaction.value || categoryAssignId.value === SELECT_CATEGORY_VALUE) return
-  assigningCategory.value = true
-  categoryError.value = ''
+  setAssigningCategory(tx.id, true)
+
   try {
-    await $fetch(`/api/transactions/${categoryTargetTransaction.value.id}`, {
+    await $fetch(`/api/transactions/${tx.id}`, {
       method: 'PUT',
-      body: { categoryId: categoryAssignId.value },
+      body: { categoryId: nextCategoryId },
     })
 
     // Auto-learn: if this is a synced transaction, suggest a categorization rule
-    const tx = categoryTargetTransaction.value
     if (tx.simplefinId) {
       try {
         const suggestion = await $fetch<{
@@ -1005,7 +1164,7 @@ async function assignCategory() {
           suggestion?: { pattern: string; categoryId: string; categoryName: string }
         }>('/api/categories/rules/suggest', {
           method: 'POST',
-          body: { transactionId: tx.id, categoryId: categoryAssignId.value },
+          body: { transactionId: tx.id, categoryId: nextCategoryId },
         })
 
         if (!suggestion.exists && suggestion.suggestion) {
@@ -1049,13 +1208,15 @@ async function assignCategory() {
       }
     }
 
-    showCategoryModal.value = false
-    await loadTransactions()
+    await loadTransactions(currentPage.value)
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
-    categoryError.value = e?.data?.statusMessage ?? 'Could not update the category. Try again.'
+    toast.add({
+      title: e?.data?.statusMessage ?? 'Could not update the category. Try again.',
+      color: 'error',
+    })
   } finally {
-    assigningCategory.value = false
+    setAssigningCategory(tx.id, false)
   }
 }
 
@@ -1102,6 +1263,12 @@ watch(
     loadCategoryBudgetContext()
   },
 )
+
+watch(showRecurringModal, (isOpen) => {
+  if (isOpen) return
+  recurringError.value = ''
+  recurringSourceTransaction.value = null
+})
 
 onClickOutside(contextMenuRef, () => {
   closeRowContextMenu()
@@ -1399,6 +1566,43 @@ onMounted(() => {
 
 .tx-description-cell {
   min-width: 0;
+}
+
+.tx-category-cell {
+  min-width: 0;
+}
+
+.tx-category-select {
+  width: 100%;
+  min-width: 9.8rem;
+  max-width: 13.2rem;
+}
+
+.tx-category-select :deep([data-slot='trigger']) {
+  min-height: 1.78rem;
+  border-radius: 0.58rem;
+  border-color: color-mix(in oklch, var(--color-gray-300) 18%, transparent);
+  background: color-mix(in oklch, var(--color-gray-900) 84%, var(--color-primary-900) 10%);
+  font-size: 0.77rem;
+}
+
+.tx-category-select :deep([data-slot='trigger'][data-state='open']) {
+  border-color: color-mix(in oklch, var(--color-primary-400) 44%, var(--color-gray-300));
+  background: color-mix(in oklch, var(--color-gray-900) 78%, var(--color-primary-800) 16%);
+}
+
+.tx-category-select :deep([data-slot='value']) {
+  color: var(--color-gray-200);
+}
+
+.tx-category-select :deep([data-slot='icon']) {
+  color: var(--color-gray-400);
+}
+
+.tx-category-select-mobile {
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 0.16rem;
 }
 
 .tx-description-meta {
