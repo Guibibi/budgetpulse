@@ -1,7 +1,44 @@
+## Product Direction
+
+BudgetPulse is an **intelligence layer** on top of [Lunch Money](https://lunchmoney.dev). It does NOT manage transactions, categories, accounts, or bank sync — Lunch Money handles all of that via its V2 API. BudgetPulse focuses exclusively on features LM can't do: Pulse, Impulse Check, Debt Simulation, and Savings Buckets.
+
+### What BudgetPulse Does
+- **Pulse** — single "available to spend" number computed from LM account data
+- **Impulse Check** — "can I afford this?" with real-time impact on Pulse and savings goals
+- **Debt Simulator** — avalanche vs snowball payoff comparison with timelines
+- **Savings Buckets** — goal-based savings with ETAs and contribution tracking
+
+### What Lunch Money Handles (not our concern)
+- Bank connections (Plaid)
+- Transaction management (CRUD, categorization, splits, tags)
+- Categories and budgets
+- Recurring item detection
+- Account management
+
+### Architecture
+```
+Banks → Plaid → Lunch Money (source of truth)
+                      ↓ LM V2 API (cached)
+               BudgetPulse SQLite (cache + local-only data)
+                      ↓ compute
+               Pulse / Debt / Impulse / Savings
+                      ↓
+                   Vue UI (5 pages)
+```
+
+### Tech Stack
+- **Frontend**: Nuxt 4, Vue 3, TypeScript, Nuxt UI v3
+- **Backend**: Nitro server, Drizzle ORM + SQLite
+- **Data Source**: Lunch Money V2 API (`https://api.lunchmoney.dev/v2`)
+- **Auth**: nuxt-auth-utils, `requireUserSession(event)`
+
+### Server Import Paths
+**NEVER use `~/` in `server/` files.** In Nuxt 4, `~` resolves to `app/`, so `~/server/...` becomes `app/server/...` which does not exist. Always use relative imports in server files.
+
 ## Design Context
 
 ### Users
-Solo individuals managing personal finances are the primary audience, with household/couples budgeting as a secondary mode. Users typically check in a few times a week to review spending, assign categories, and monitor their Pulse (available spending cash). The context is often relaxed (evenings, weekends), not high-stress or transactional. The job to be done: stay effortlessly aware of where money is going without feeling anxious or overwhelmed.
+Solo individuals managing personal finances. Users check in a few times a week to monitor their Pulse (available spending cash) and run impulse checks before purchases. The context is relaxed (evenings, weekends), not high-stress. The job to be done: stay effortlessly aware of where money is going without feeling anxious or overwhelmed.
 
 ### Brand Personality
 **Warm · Calm · Delightful**

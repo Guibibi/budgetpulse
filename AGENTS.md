@@ -1,7 +1,74 @@
+## Product Direction
+
+BudgetPulse is an **intelligence layer** on top of [Lunch Money](https://lunchmoney.dev). It does NOT manage transactions, categories, accounts, or bank sync — Lunch Money handles all of that via its V2 API. BudgetPulse focuses exclusively on features LM can't do: Pulse, Impulse Check, Debt Simulation, and Savings Buckets.
+
+### What BudgetPulse Does
+- **Pulse** — single "available to spend" number computed from LM account data
+- **Impulse Check** — "can I afford this?" with real-time impact on Pulse and savings goals
+- **Debt Simulator** — avalanche vs snowball payoff comparison with timelines
+- **Savings Buckets** — goal-based savings with ETAs and contribution tracking
+
+### What Lunch Money Handles (not our concern)
+- Bank connections (Plaid)
+- Transaction management (CRUD, categorization, splits, tags)
+- Categories and budgets
+- Recurring item detection
+- Account management
+
+### Architecture
+```
+Banks → Plaid → Lunch Money (source of truth)
+                      ↓ LM V2 API (cached)
+               BudgetPulse SQLite (cache + local-only data)
+                      ↓ compute
+               Pulse / Debt / Impulse / Savings
+                      ↓
+                   Vue UI (5 pages)
+```
+
+### Tech Stack
+- **Frontend**: Nuxt 4, Vue 3, TypeScript, Nuxt UI v3
+- **Backend**: Nitro server, Drizzle ORM + SQLite
+- **Data Source**: Lunch Money V2 API (`https://api.lunchmoney.dev/v2`)
+- **Auth**: nuxt-auth-utils, `requireUserSession(event)`
+
+### Pages
+| Page | Purpose |
+|---|---|
+| `index.vue` | Pulse + Impulse Check + debt/savings snapshots |
+| `debt.vue` | Debt overview + simulator (avalanche/snowball) |
+| `savings.vue` | Savings buckets + contributions |
+| `settings.vue` | LM API key connection + credit card APR config |
+| `login.vue` | Auth |
+
+### Key Server Files
+| File | Purpose |
+|---|---|
+| `server/utils/lunchmoney.ts` | Typed LM V2 API client |
+| `server/utils/lm-cache.ts` | Cache refresh engine (TTL-based) |
+| `server/utils/pulse.ts` | Pulse calculation from LM cached data |
+| `server/utils/debt-simulator.ts` | Payoff simulation (pure computation) |
+| `server/utils/crypto.ts` | AES-256-GCM for LM API key storage |
+
+### Database (8 tables)
+- `users` — local auth
+- `lm_connections` — encrypted LM API key per user
+- `lm_accounts_cache` — mirror of LM accounts (balances, types)
+- `lm_account_extras` — BudgetPulse-only metadata (APR, peak balance)
+- `lm_recurring_cache` — mirror of LM recurring items
+- `lm_categories_cache` — mirror of LM categories
+- `savings_buckets` — savings goals (local only)
+- `savings_transactions` — deposits/withdrawals (local only)
+
+### Server Import Paths
+**NEVER use `~/` in `server/` files.** In Nuxt 4, `~` resolves to `app/`, so `~/server/...` becomes `app/server/...` which does not exist. Always use relative imports in server files.
+
+---
+
 ## Design Context
 
 ### Users
-Solo individuals managing personal finances are the primary audience, with household/couples budgeting as a secondary mode. Users typically check in a few times a week to review spending, assign categories, and monitor their Pulse (available spending cash). The context is often relaxed (evenings, weekends), not high-stress or transactional. The job to be done: stay effortlessly aware of where money is going without feeling anxious or overwhelmed.
+Solo individuals managing personal finances. Users check in a few times a week to monitor their Pulse (available spending cash) and run impulse checks before purchases. The context is relaxed (evenings, weekends), not high-stress. The job to be done: stay effortlessly aware of where money is going without feeling anxious or overwhelmed.
 
 ### Brand Personality
 **Warm · Calm · Delightful**
@@ -32,7 +99,3 @@ BudgetPulse is a personal companion, not a corporate banking tool. It speaks pla
 - **Control sizing**: Keep form controls and action rows compact (`xs`/`sm` where appropriate), especially in repeated lists and modal forms.
 - **List efficiency**: Reduce row heights, intra-card gaps, and section margins to show more context per screen without introducing visual clutter.
 - **Consistency first**: Apply compactness uniformly across dashboard, setup, and modal surfaces so pages feel like one coherent system.
-- **Ledger-first density**: Transaction and settings-heavy surfaces should feel like a calm ledger: tight headers, compact filters, and data-first hierarchy.
-- **Target row cadence**: Favor desktop table/list rows in the ~`34px`-`40px` visual height range (including padding/borders); mobile rows can be slightly taller.
-- **Utility rail discipline**: Keep right-side summary rails narrow and scannable (`~16rem`-`18rem`) with concise labels and tabular numeric emphasis.
-- **Action hierarchy at small sizes**: Default repeated actions to `xs`/`sm`; reserve larger buttons for primary create/confirm actions only.

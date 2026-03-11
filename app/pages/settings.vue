@@ -33,7 +33,7 @@ const refreshing = ref(false)
 const disconnecting = ref(false)
 
 const apiKeyInput = ref('')
-const aprDrafts = ref<Record<number, string>>({})
+const aprDrafts = ref<Record<number, string | number>>({})
 const savingAprForId = ref<number | null>(null)
 
 function formatMoney(value: number) {
@@ -162,7 +162,8 @@ async function disconnectLunchMoney() {
 }
 
 async function saveApr(card: CreditCardExtra) {
-  const raw = aprDrafts.value[card.lmAccountId] ?? ''
+  const rawDraft = aprDrafts.value[card.lmAccountId]
+  const raw = typeof rawDraft === 'number' ? String(rawDraft) : String(rawDraft ?? '')
   const trimmed = raw.trim()
 
   let ratePayload: number | null

@@ -19,10 +19,6 @@ const { bucket } = defineProps<{
   bucket: SavingsBucket
 }>()
 
-const emit = defineEmits<{
-  (e: 'open'): void
-}>()
-
 const progressWidth = computed(() => `${Math.min(100, Math.max(0, bucket.progress))}%`)
 
 const progressColor = computed(() => bucket.color || '#f59e0b')
@@ -70,13 +66,11 @@ function formatMoney(value: number) {
 </script>
 
 <template>
-  <button
-    type="button"
+  <div
     class="bp-soft-card w-full text-left !p-3 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(217,119,6,0.18)]"
     :class="bucket.status === 'completed'
       ? 'border-emerald-800/70 bg-emerald-950/20'
       : 'hover:border-amber-600/70'"
-    @click="emit('open')"
   >
     <div class="flex items-center justify-between gap-2">
       <p class="truncate text-[0.92rem] font-semibold text-gray-100">
@@ -103,5 +97,5 @@ function formatMoney(value: number) {
       <span class="inline-block h-2 w-2 rounded-full" :class="pace.dot" />
       {{ pace.label }}
     </p>
-  </button>
+  </div>
 </template>
