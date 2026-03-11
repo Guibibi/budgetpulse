@@ -208,14 +208,15 @@
               </template>
               <template #description-cell="{ row }">
                 <div class="tx-description-cell">
-                  <span class="truncate text-[0.88rem] font-medium text-gray-100" :title="row.original.description">
-                    {{ row.original.description }}
-                  </span>
-                  <div class="tx-description-meta">
-                    <span v-if="row.original.simplefinId" class="tx-source-pill">
-                      <UIcon name="i-heroicons-cloud" class="h-3 w-3" />
-                      Synced
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span class="truncate text-[0.88rem] font-medium text-gray-100" :title="row.original.description">
+                      {{ row.original.description }}
                     </span>
+                    <UTooltip v-if="row.original.simplefinId" text="Synced from bank" :delay-duration="1000">
+                      <UIcon name="i-heroicons-cloud" class="h-3.5 w-3.5 shrink-0 text-primary-300/70" />
+                    </UTooltip>
+                  </div>
+                  <div class="tx-description-meta">
                     <UBadge v-if="row.original.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
                   </div>
                 </div>
@@ -694,7 +695,7 @@ const advancedFilterLabel = computed(() => {
 })
 
 const columns = computed(() => {
-  const items: Array<Record<string, any>> = [
+  const items: any[] = [
     {
       id: 'verified',
       header: '',
@@ -1786,19 +1787,6 @@ onMounted(() => {
   width: 100%;
 }
 
-.tx-source-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in oklch, var(--color-primary-400) 38%, transparent);
-  background: color-mix(in oklch, var(--color-primary-900) 32%, transparent);
-  color: color-mix(in oklch, var(--color-primary-200) 82%, var(--color-gray-200));
-  font-size: 0.58rem;
-  line-height: 1;
-  letter-spacing: 0.03em;
-  padding: 0.14rem 0.32rem;
-}
 
 .tx-responsibility-cell {
   display: flex;

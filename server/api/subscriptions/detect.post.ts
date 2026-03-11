@@ -4,6 +4,7 @@ import { useDB } from '../../utils/db'
 import {
   detectRecurringPatterns,
   namesLikelyMatch,
+  type DetectedPattern,
   type SubscriptionFrequency,
 } from '../../utils/subscriptions'
 
@@ -20,6 +21,12 @@ interface DetectionSuggestion {
 
 function toDollars(cents: number) {
   return Math.round(cents) / 100
+}
+
+function hasRegularFrequency(
+  pattern: DetectedPattern,
+): pattern is DetectedPattern & { estimatedFrequency: SubscriptionFrequency } {
+  return pattern.estimatedFrequency !== 'irregular'
 }
 
 export default defineEventHandler(async (event) => {
@@ -82,7 +89,7 @@ export default defineEventHandler(async (event) => {
   const trackedNames = trackedSubscriptions.map(row => row.name)
 
   const suggestions: DetectionSuggestion[] = patterns
-    .filter(pattern => pattern.estimatedFrequency !== 'irregular')
+    .filter(hasRegularFrequency)
     .filter(pattern => !trackedNames.some(name => namesLikelyMatch(name, pattern.merchantName)))
     .map(pattern => ({
       merchantName: pattern.merchantName,

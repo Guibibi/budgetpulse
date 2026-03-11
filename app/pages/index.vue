@@ -183,7 +183,8 @@ async function handleAddTransaction(form: {
   amount: number
   date: string
   accountId: string
-  categoryId?: string
+  categoryId: string | null
+  note: string | null
 }) {
   await $fetch('/api/transactions', { method: 'POST', body: form })
   showAddModal.value = false
@@ -246,17 +247,20 @@ const householdCoverageText = computed(() => {
   if (!householdSummary.value) return ''
   const byMember = householdSummary.value.sharedExpensesThisMonth.byMember
   if (byMember.length < 2) return ''
+  const first = byMember[0]
+  const second = byMember[1]
+  if (!first || !second) return ''
 
   const difference = householdSummary.value.sharedExpensesThisMonth.difference
   if (difference === 0) {
-    return `${byMember[0].name} and ${byMember[1].name} split shared expenses evenly.`
+    return `${first.name} and ${second.name} split shared expenses evenly.`
   }
 
   if (difference > 0) {
-    return `${byMember[0].name} covered ${formatMoney(Math.abs(difference))} more.`
+    return `${first.name} covered ${formatMoney(Math.abs(difference))} more.`
   }
 
-  return `${byMember[1].name} covered ${formatMoney(Math.abs(difference))} more.`
+  return `${second.name} covered ${formatMoney(Math.abs(difference))} more.`
 })
 
 onMounted(async () => {

@@ -57,7 +57,7 @@ export default defineEventHandler(async (event) => {
   // Update account balance and insert transaction atomically
   await db.update(accounts).set({ balance: newBalance }).where(eq(accounts.id, accountId))
 
-  const [created] = await db
+  const created = await db
     .insert(transactions)
     .values({
       id: nanoid(),
@@ -72,6 +72,10 @@ export default defineEventHandler(async (event) => {
       createdAt: now,
     })
     .returning()
+    .get()
+  if (!created) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create transaction' })
+  }
 
   return {
     ...created,

@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { sqliteTable, text, integer, real, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core'
 
 // ─── Users ───────────────────────────────────────────────────────────────────
 
@@ -82,7 +82,7 @@ export const categories = sqliteTable('categories', {
   id: text('id').primaryKey(),
   userId: text('user_id').references(() => users.id),
   householdId: text('household_id').references(() => households.id),
-  parentId: text('parent_id').references(() => categories.id),
+  parentId: text('parent_id').references((): AnySQLiteColumn => categories.id),
   name: text('name').notNull(),
   icon: text('icon'),
   color: text('color'),

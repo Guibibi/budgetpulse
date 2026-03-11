@@ -215,10 +215,11 @@ export function simulatePayoff(
 
   const capped = !isPaidOff(workingCards)
   const totalMonths = timeline.length
+  const lastTimelineEntry = timeline[totalMonths - 1]
 
   return {
     totalMonths,
-    payoffDate: totalMonths > 0 ? timeline[totalMonths - 1].month : getMonthKey(0),
+    payoffDate: lastTimelineEntry?.month ?? getMonthKey(0),
     totalInterestPaid: centsToDollars(totalInterestPaidCents),
     totalPaid: centsToDollars(totalPaidCents),
     timeline,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { parseDate, type DateValue } from '@internationalized/date'
+import type { TooltipItem } from 'chart.js'
 
 definePageMeta({ middleware: 'auth', layout: 'default', title: 'Debt' })
 
@@ -185,7 +186,7 @@ const timelinePreview = computed(() => {
   const timeline = selectedSimulation.value?.timeline ?? []
   if (timeline.length === 0) return []
 
-  const baseline = Math.max(1, overview.value?.totalDebt ?? timeline[0].totalBalance)
+  const baseline = Math.max(1, overview.value?.totalDebt ?? timeline[0]?.totalBalance ?? 0)
   return timeline.slice(0, 12).map((entry, index) => {
     const previousBalance = index === 0 ? baseline : timeline[index - 1]?.totalBalance ?? baseline
     const paidThisMonth = Math.max(0, previousBalance - entry.totalBalance)
@@ -247,9 +248,9 @@ const chartOptions = {
     },
     tooltip: {
       callbacks: {
-        label: (context: { dataset: { label?: string }, parsed: { y: number } }) => {
+        label: (context: TooltipItem<'line'>) => {
           const label = context.dataset.label ?? ''
-          return `${label}: ${formatMoney(context.parsed.y)}`
+          return `${label}: ${formatMoney(context.parsed.y ?? 0)}`
         },
       },
     },
@@ -274,7 +275,7 @@ function formatMoney(value: number, digits = 0) {
 
 function formatMonthLabel(month: string) {
   if (!month) return ''
-  const [year, monthNumber] = month.split('-').map(Number)
+  const [year, monthNumber] = month.split('-').map(Number) as [number, number]
   const date = new Date(Date.UTC(year, monthNumber - 1, 1))
   return date.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
@@ -728,7 +729,7 @@ onBeforeUnmount(() => {
                 </p>
               </div>
               <p class="text-xs font-medium text-stone-500 dark:text-amber-200/70">
-                {{ formatMoney(timelinePreview[timelinePreview.length - 1].totalBalance) }} projected after {{ timelinePreview.length }} month{{ timelinePreview.length === 1 ? '' : 's' }}
+                {{ formatMoney(timelinePreview[timelinePreview.length - 1]?.totalBalance ?? 0) }} projected after {{ timelinePreview.length }} month{{ timelinePreview.length === 1 ? '' : 's' }}
               </p>
             </div>
 

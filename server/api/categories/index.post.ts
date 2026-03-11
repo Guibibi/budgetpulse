@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const id = nanoid()
-  const [category] = await db
+  const category = await db
     .insert(categories)
     .values({
       id,
@@ -65,6 +65,10 @@ export default defineEventHandler(async (event) => {
       isEssential: isEssential ?? false,
     })
     .returning()
+    .get()
+  if (!category) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create category' })
+  }
 
   const hasChildren = await hasChildCategories(db, category.id)
 

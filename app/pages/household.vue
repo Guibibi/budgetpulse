@@ -78,7 +78,7 @@ onMounted(async () => {
         <h1 class="text-xl font-semibold text-gray-100">Household</h1>
         <p class="text-xs uppercase tracking-[0.1em] text-gray-500">{{ household?.name ?? 'Household overview' }}</p>
       </div>
-      <UButton size="sm" icon="i-heroicons-arrow-path" variant="outline" @click="refresh">Refresh</UButton>
+      <UButton size="sm" icon="i-heroicons-arrow-path" variant="outline" @click="() => refresh()">Refresh</UButton>
     </div>
 
     <BpPanelSection v-if="pending">

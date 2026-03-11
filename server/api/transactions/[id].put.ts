@@ -87,7 +87,15 @@ export default defineEventHandler(async (event) => {
     updates.isVerified = Boolean(isVerified)
   }
 
-  const [updated] = await db.update(transactions).set(updates).where(eq(transactions.id, id)).returning()
+  const updated = await db
+    .update(transactions)
+    .set(updates)
+    .where(eq(transactions.id, id))
+    .returning()
+    .get()
+  if (!updated) {
+    throw createError({ statusCode: 404, statusMessage: 'Transaction not found' })
+  }
 
   return {
     ...updated,

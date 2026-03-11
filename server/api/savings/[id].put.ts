@@ -114,7 +114,7 @@ export default defineEventHandler(async (event) => {
     nextHouseholdId = isHousehold ? (dbUser?.householdId ?? null) : null
   }
 
-  const [updated] = await db
+  const updated = await db
     .update(savingsBuckets)
     .set({
       name: name != null ? name.trim() : undefined,
@@ -134,6 +134,10 @@ export default defineEventHandler(async (event) => {
     })
     .where(eq(savingsBuckets.id, id))
     .returning()
+    .get()
+  if (!updated) {
+    throw createError({ statusCode: 404, statusMessage: 'Savings bucket not found' })
+  }
 
   return serializeSavingsBucket(updated)
 })

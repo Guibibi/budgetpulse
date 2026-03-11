@@ -77,7 +77,7 @@ function formatMoney(value: number) {
 }
 
 function parseMonth(month: string): Date {
-  const [year, monthNum] = month.split('-').map(Number)
+  const [year, monthNum] = month.split('-').map(Number) as [number, number]
   return new Date(Date.UTC(year, monthNum - 1, 1))
 }
 

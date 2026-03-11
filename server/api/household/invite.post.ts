@@ -78,7 +78,7 @@ export default defineEventHandler(async (event) => {
   const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()
   const token = nanoid(32)
 
-  const [invitation] = await db
+  const invitation = await db
     .insert(householdInvitations)
     .values({
       id: nanoid(),
@@ -91,6 +91,10 @@ export default defineEventHandler(async (event) => {
       createdAt: nowIso,
     })
     .returning()
+    .get()
+  if (!invitation) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create invitation' })
+  }
 
   return {
     invitation: {

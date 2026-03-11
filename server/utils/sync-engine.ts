@@ -133,8 +133,6 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     const client = new SimpleFinClient(accessUrl)
     await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
     const sfResponse = await client.fetchAccounts(startDate)
-    console.log('[simplefin] raw response:', JSON.stringify(sfResponse, null, 2))
-
     if (Array.isArray(sfResponse.errors)) {
       result.errors.push(...sfResponse.errors)
     }

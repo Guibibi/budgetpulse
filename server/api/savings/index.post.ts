@@ -74,7 +74,7 @@ export default defineEventHandler(async (event) => {
       ? Math.max(1, Math.trunc(priority))
       : (maxPriorityRow?.maxPriority ?? 0) + 1
 
-  const [created] = await db
+  const created = await db
     .insert(savingsBuckets)
     .values({
       id: nanoid(),
@@ -93,6 +93,10 @@ export default defineEventHandler(async (event) => {
       completedAt: null,
     })
     .returning()
+    .get()
+  if (!created) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create savings bucket' })
+  }
 
   return serializeSavingsBucket(created)
 })

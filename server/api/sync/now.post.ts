@@ -5,16 +5,17 @@ import { syncUser } from '../../utils/sync-engine'
 import { SimpleFinQuotaExceededError } from '../../utils/simplefin-quota'
 
 export default defineEventHandler(async (event) => {
-  const session = await getUserSession(event)
-  const userId = session.user.id
+  const { user } = await requireUserSession(event)
+  const userId = user.id
   const db = useDB()
 
   // Verify the user has a SimpleFIN connection
-  const [connection] = await db
+  const connection = await db
     .select()
     .from(simplefinConnections)
     .where(eq(simplefinConnections.userId, userId))
     .limit(1)
+    .get()
 
   if (!connection) {
     throw createError({ statusCode: 404, message: 'No SimpleFIN connection found' })

@@ -90,7 +90,15 @@ export default defineEventHandler(async (event) => {
     updates.peakBalance = null
   }
 
-  const [updated] = await db.update(accounts).set(updates).where(eq(accounts.id, id)).returning()
+  const updated = await db
+    .update(accounts)
+    .set(updates)
+    .where(eq(accounts.id, id))
+    .returning()
+    .get()
+  if (!updated) {
+    throw createError({ statusCode: 404, statusMessage: 'Account not found' })
+  }
 
   return {
     ...updated,

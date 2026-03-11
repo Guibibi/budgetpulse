@@ -1,6 +1,5 @@
 import { eq, and, ne } from 'drizzle-orm'
 import { simplefinConnections, accounts } from '../../database/schema'
-import type { Account } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import { decrypt } from '../../utils/crypto'
 import { SimpleFinClient } from '../../utils/simplefin'
@@ -39,7 +38,7 @@ function isAccountType(value: unknown): value is AccountType {
   return value === 'checking' || value === 'savings' || value === 'credit_card'
 }
 
-function toClientAccount(account: Account) {
+function toClientAccount(account: typeof accounts.$inferSelect) {
   return {
     ...account,
     balance: account.balance / 100,
@@ -103,7 +102,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  let mappedAccount: Account
+  let mappedAccount: typeof accounts.$inferSelect
 
   // Check no other account already has this simplefinId (except target if mapping existing)
   const conflictQuery = db
@@ -142,11 +141,15 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 404, statusMessage: 'Account not found' })
     }
 
-    const [updated] = await db
+    const updated = await db
       .update(accounts)
       .set({ simplefinId: simplefinAccountId })
       .where(eq(accounts.id, budgetpulseAccountId))
       .returning()
+      .get()
+    if (!updated) {
+      throw createError({ statusCode: 404, statusMessage: 'Account not found' })
+    }
 
     mappedAccount = updated
   }
@@ -219,7 +222,7 @@ export default defineEventHandler(async (event) => {
       ? Math.abs(balanceCents)
       : 0
 
-    const [created] = await db
+    const created = await db
       .insert(accounts)
       .values({
         id: crypto.randomUUID(),
@@ -233,6 +236,10 @@ export default defineEventHandler(async (event) => {
         createdAt: new Date().toISOString(),
       })
       .returning()
+      .get()
+    if (!created) {
+      throw createError({ statusCode: 500, statusMessage: 'Failed to create account during mapping' })
+    }
 
     mappedAccount = created
   }

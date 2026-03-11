@@ -115,7 +115,8 @@ export default defineEventHandler(async (event) => {
         statusMessage: `frequency must be one of: ${VALID_FREQUENCIES.join(', ')}`,
       })
     }
-    updates.frequency = frequency
+    const normalizedFrequency = frequency as SubscriptionFrequency
+    updates.frequency = normalizedFrequency
   }
 
   if (status !== undefined) {
@@ -125,7 +126,8 @@ export default defineEventHandler(async (event) => {
         statusMessage: `status must be one of: ${VALID_STATUSES.join(', ')}`,
       })
     }
-    updates.status = status
+    const normalizedStatus = status as SubscriptionStatus
+    updates.status = normalizedStatus
   }
 
   if (categoryId !== undefined) {

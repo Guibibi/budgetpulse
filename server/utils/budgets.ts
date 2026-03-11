@@ -30,7 +30,7 @@ export function parseMonthParam(month: unknown): string {
 }
 
 export function getMonthRange(month: string): { startDate: string, endDate: string } {
-  const [year, monthNum] = month.split('-').map(Number)
+  const [year, monthNum] = month.split('-').map(Number) as [number, number]
   const start = new Date(Date.UTC(year, monthNum - 1, 1))
   const end = new Date(Date.UTC(year, monthNum, 1))
   return {
@@ -40,7 +40,7 @@ export function getMonthRange(month: string): { startDate: string, endDate: stri
 }
 
 export function shiftMonth(month: string, offset: number): string {
-  const [year, monthNum] = month.split('-').map(Number)
+  const [year, monthNum] = month.split('-').map(Number) as [number, number]
   const date = new Date(Date.UTC(year, monthNum - 1, 1))
   date.setUTCMonth(date.getUTCMonth() + offset)
   return formatMonth(date)

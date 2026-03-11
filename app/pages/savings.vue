@@ -135,15 +135,16 @@ const selectedBucket = computed(() =>
 )
 
 const milestones = computed(() => {
-  if (!selectedBucket.value) return []
+  const bucket = selectedBucket.value
+  if (!bucket) return []
 
   return milestoneThresholds.map((threshold) => {
-    const targetAmountAtThreshold = selectedBucket.value.targetAmount * (threshold / 100)
-    const remaining = Math.max(0, targetAmountAtThreshold - selectedBucket.value.currentAmount)
+    const targetAmountAtThreshold = bucket.targetAmount * (threshold / 100)
+    const remaining = Math.max(0, targetAmountAtThreshold - bucket.currentAmount)
 
     return {
       threshold,
-      achieved: selectedBucket.value.progress >= threshold,
+      achieved: bucket.progress >= threshold,
       remaining,
     }
   })
@@ -455,6 +456,7 @@ async function reorderBefore(targetBucketId: string) {
 
   const reordered = [...ids]
   const [dragged] = reordered.splice(from, 1)
+  if (!dragged) return
   reordered.splice(to, 0, dragged)
 
   await persistReorder(reordered)
@@ -469,6 +471,7 @@ async function reorderToEnd() {
 
   const reordered = [...ids]
   const [dragged] = reordered.splice(from, 1)
+  if (!dragged) return
   reordered.push(dragged)
 
   await persistReorder(reordered)

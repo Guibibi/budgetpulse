@@ -43,6 +43,7 @@ export default defineEventHandler(async (event) => {
       statusMessage: `frequency must be one of: ${VALID_FREQUENCIES.join(', ')}`,
     })
   }
+  const normalizedFrequency = frequency as SubscriptionFrequency
 
   let normalizedNextBilling: string | null = null
   if (nextBilling != null) {
@@ -111,9 +112,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const amountCents = subscriptionDollarsToCents(amount)
-  const annualCostCents = calculateAnnualCost(amountCents, frequency)
+  const annualCostCents = calculateAnnualCost(amountCents, normalizedFrequency)
 
-  const [created] = await db
+  const created = await db
     .insert(subscriptions)
     .values({
       id: nanoid(),
@@ -121,7 +122,7 @@ export default defineEventHandler(async (event) => {
       householdId: isHousehold === true ? (dbUser?.householdId ?? null) : null,
       name: name.trim(),
       amount: amountCents,
-      frequency,
+      frequency: normalizedFrequency,
       annualCost: annualCostCents,
       categoryId: normalizedCategoryId,
       accountId: normalizedAccountId,
@@ -133,6 +134,10 @@ export default defineEventHandler(async (event) => {
       createdAt: new Date().toISOString(),
     })
     .returning()
+    .get()
+  if (!created) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create subscription' })
+  }
 
   return serializeSubscription({
     ...created,

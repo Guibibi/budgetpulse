@@ -53,7 +53,7 @@ export function decrypt(ciphertext: string): string {
     throw new Error('Invalid ciphertext format. Expected "iv:authTag:ciphertext".')
   }
 
-  const [ivHex, authTagHex, dataHex] = parts
+  const [ivHex, authTagHex, dataHex] = parts as [string, string, string]
   const key = getKey()
   const iv = Buffer.from(ivHex, 'hex')
   const authTag = Buffer.from(authTagHex, 'hex')

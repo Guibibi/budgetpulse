@@ -40,6 +40,7 @@ export default defineEventHandler(async (event) => {
       statusMessage: `frequency must be one of: ${VALID_FREQUENCIES.join(', ')}`,
     })
   }
+  const normalizedFrequency = frequency as SubscriptionFrequency
 
   if (!accountId || typeof accountId !== 'string' || !accountId.trim()) {
     throw createError({ statusCode: 400, statusMessage: 'accountId is required' })
@@ -102,10 +103,10 @@ export default defineEventHandler(async (event) => {
     .sort((a, b) => b.localeCompare(a))[0] ?? null
 
   const baselineDate = lastSeen ?? new Date().toISOString().slice(0, 10)
-  const nextBilling = addBillingInterval(baselineDate, frequency)
+  const nextBilling = addBillingInterval(baselineDate, normalizedFrequency)
   const amountCents = subscriptionDollarsToCents(amount)
 
-  const [created] = await db
+  const created = await db
     .insert(subscriptions)
     .values({
       id: nanoid(),
@@ -113,8 +114,8 @@ export default defineEventHandler(async (event) => {
       householdId: null,
       name: (name ?? merchantName).trim(),
       amount: amountCents,
-      frequency,
-      annualCost: calculateAnnualCost(amountCents, frequency),
+      frequency: normalizedFrequency,
+      annualCost: calculateAnnualCost(amountCents, normalizedFrequency),
       categoryId: normalizedCategoryId,
       accountId: account.id,
       nextBilling,
@@ -125,6 +126,10 @@ export default defineEventHandler(async (event) => {
       createdAt: new Date().toISOString(),
     })
     .returning()
+    .get()
+  if (!created) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create subscription' })
+  }
 
   return serializeSubscription({
     ...created,

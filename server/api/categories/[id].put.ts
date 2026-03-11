@@ -132,11 +132,15 @@ export default defineEventHandler(async (event) => {
     updates.parentId = nextParentId
   }
 
-  const [updated] = await db
+  const updated = await db
     .update(categories)
     .set(updates)
     .where(eq(categories.id, id))
     .returning()
+    .get()
+  if (!updated) {
+    throw createError({ statusCode: 404, statusMessage: 'Category not found' })
+  }
 
   const hasChildren = await hasChildCategories(db, updated.id)
 

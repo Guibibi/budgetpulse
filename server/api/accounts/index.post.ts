@@ -47,7 +47,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Join a household before sharing an account' })
   }
 
-  const [created] = await db
+  const created = await db
     .insert(accounts)
     .values({
       id: nanoid(),
@@ -63,6 +63,10 @@ export default defineEventHandler(async (event) => {
       createdAt: new Date().toISOString(),
     })
     .returning()
+    .get()
+  if (!created) {
+    throw createError({ statusCode: 500, statusMessage: 'Failed to create account' })
+  }
 
   return {
     ...created,

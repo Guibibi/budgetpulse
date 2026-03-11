@@ -5,10 +5,10 @@ useHead({
 </script>
 
 <template>
-  <div>
+  <UApp>
     <NuxtRouteAnnouncer />
     <NuxtLayout>
       <NuxtPage :transition="{ name: 'bp-page', mode: 'out-in' }" />
     </NuxtLayout>
-  </div>
+  </UApp>
 </template>

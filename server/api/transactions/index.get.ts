@@ -116,10 +116,12 @@ export default defineEventHandler(async (event) => {
 
   const whereClause = and(...conditions)
 
-  const [{ count: total }] = await db
+  const totalRow = await db
     .select({ count: count() })
     .from(transactions)
     .where(whereClause)
+    .get()
+  const total = totalRow?.count ?? 0
 
   const rows = await db
     .select()

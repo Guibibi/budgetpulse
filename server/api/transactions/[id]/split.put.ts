@@ -72,11 +72,15 @@ export default defineEventHandler(async (event) => {
     assignedTo = partner.id
   }
 
-  const [updated] = await db
+  const updated = await db
     .update(transactions)
     .set({ splitType, assignedTo })
     .where(eq(transactions.id, tx.id))
     .returning()
+    .get()
+  if (!updated) {
+    throw createError({ statusCode: 404, statusMessage: 'Transaction not found' })
+  }
 
   return {
     ...updated,
