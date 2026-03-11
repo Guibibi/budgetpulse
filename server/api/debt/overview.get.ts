@@ -1,7 +1,6 @@
-import { and, eq } from 'drizzle-orm'
-import { accounts } from '../../database/schema'
-import { useDB } from '../../utils/db'
 import { calculateMinimumPayment, calculateMonthlyInterest } from '../../utils/debt-simulator'
+import { useDB } from '../../utils/db'
+import { getLMDebtCards } from '../../utils/lm-debt'
 
 function roundCurrency(value: number) {
   return Math.round(value * 100) / 100
@@ -15,21 +14,15 @@ export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
   const db = useDB()
 
-  const creditCards = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.userId, sessionUser.id), eq(accounts.type, 'credit_card')))
+  const creditCards = await getLMDebtCards(db, sessionUser.id)
 
   const cards = creditCards
     .map((card) => {
-      // Only negative balances are debt; positive balances are card credits.
-      const balanceCents = card.balance < 0 ? Math.abs(card.balance) : 0
-      const balance = balanceCents / 100
-      const aprDecimal = card.interestRate ?? 0
-      const monthlyInterest = calculateMonthlyInterest(balance, aprDecimal)
-      const dailyInterest = aprDecimal > 0 ? (balance * aprDecimal) / 365 : 0
-      const minimumPayment = calculateMinimumPayment(balanceCents) / 100
-      const creditLimit = card.creditLimit != null ? card.creditLimit / 100 : null
+      const balance = card.balanceCents / 100
+      const monthlyInterest = calculateMonthlyInterest(balance, card.aprDecimal)
+      const dailyInterest = card.aprDecimal > 0 ? (balance * card.aprDecimal) / 365 : 0
+      const minimumPayment = calculateMinimumPayment(card.balanceCents) / 100
+      const creditLimit = card.creditLimitCents != null ? card.creditLimitCents / 100 : null
       const utilization = creditLimit && creditLimit > 0
         ? roundPercent((balance / creditLimit) * 100)
         : null
@@ -40,11 +33,11 @@ export default defineEventHandler(async (event) => {
         balance: roundCurrency(balance),
         creditLimit,
         utilization,
-        interestRate: roundPercent(aprDecimal * 100),
+        interestRate: roundPercent(card.aprDecimal * 100),
         minimumPayment: roundCurrency(minimumPayment),
         monthlyInterest: roundCurrency(monthlyInterest),
         dailyInterest: roundCurrency(dailyInterest),
-        peakBalance: Math.max(balanceCents, card.peakBalance ?? 0) / 100,
+        peakBalance: card.peakBalanceCents / 100,
       }
     })
     .sort((a, b) => b.balance - a.balance || b.interestRate - a.interestRate)

@@ -34,6 +34,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     encryptionKey: process.env.NUXT_ENCRYPTION_KEY || '',
     databasePath: process.env.DATABASE_PATH || './data/budget.db',
+    lunchMoneyApiBase: process.env.LUNCHMONEY_API_BASE || 'https://api.lunchmoney.dev/v2',
     session: {
       password: process.env.NUXT_SESSION_PASSWORD || '',
       maxAge: 60 * 60 * 24 * 30, // 30 days

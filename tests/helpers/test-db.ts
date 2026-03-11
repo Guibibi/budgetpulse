@@ -13,6 +13,8 @@ const MIGRATIONS = [
   '0005_magenta_psylocke.sql',
   '0006_grouped_categories.sql',
   '0007_dizzy_doomsday.sql',
+  '0008_slimy_boom_boom.sql',
+  '0009_lunchmoney_cutover.sql',
 ]
 
 export function createTestDb() {

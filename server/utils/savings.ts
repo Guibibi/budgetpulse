@@ -5,8 +5,6 @@ export type SavingsBucketStatus = 'active' | 'paused' | 'completed'
 export interface SavingsBucketResponse {
   id: string
   userId: string
-  householdId: string | null
-  isHousehold: boolean
   name: string
   icon: string | null
   color: string | null
@@ -96,8 +94,6 @@ export function serializeSavingsBucket(bucket: SavingsBucket): SavingsBucketResp
   return {
     id: bucket.id,
     userId: bucket.userId,
-    householdId: bucket.householdId,
-    isHousehold: bucket.householdId != null,
     name: bucket.name,
     icon: bucket.icon,
     color: bucket.color,

@@ -1,6 +1,8 @@
-import { and, asc, eq, gte, inArray, isNotNull, lt, ne, not, or } from 'drizzle-orm'
-import { accounts, categories, recurringExpenses, savingsBuckets, transactions, users } from '../../database/schema'
+import { and, asc, eq, isNotNull, lt, ne } from 'drizzle-orm'
+import { lmCategoriesCache, savingsBuckets } from '../../database/schema'
 import { useDB } from '../../utils/db'
+import { LMConnectionMissingError, getConnectedLunchMoneyClient } from '../../utils/lm-cache'
+import { decimalToCents } from '../../utils/lunchmoney'
 import { calculatePulse } from '../../utils/pulse'
 
 type Verdict = 'go_for_it' | 'think_twice' | 'tight' | 'not_now'
@@ -11,6 +13,16 @@ function toDollars(cents: number) {
 
 function formatDollars(cents: number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(toDollars(cents))
+}
+
+function monthRange(date = new Date()) {
+  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1))
+  const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))
+
+  return {
+    startDate: start.toISOString().slice(0, 10),
+    endDate: end.toISOString().slice(0, 10),
+  }
 }
 
 function buildMessage(verdict: Verdict, pulseAfterCents: number, budgetExceeded: boolean): string {
@@ -38,7 +50,7 @@ export default defineEventHandler(async (event) => {
 
   const amount = body?.amount
   const description = body?.description
-  const categoryId = body?.categoryId
+  const rawCategoryId = body?.categoryId
 
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
     throw createError({ statusCode: 400, statusMessage: 'amount must be a positive number' })
@@ -48,23 +60,33 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'description must be a string' })
   }
 
-  if (categoryId != null && typeof categoryId !== 'string') {
-    throw createError({ statusCode: 400, statusMessage: 'categoryId must be a string' })
+  const categoryId = rawCategoryId == null || rawCategoryId === ''
+    ? null
+    : typeof rawCategoryId === 'number'
+      ? Math.trunc(rawCategoryId)
+      : typeof rawCategoryId === 'string'
+        ? Number(rawCategoryId)
+        : Number.NaN
+
+  if (categoryId != null && (!Number.isInteger(categoryId) || categoryId <= 0)) {
+    throw createError({ statusCode: 400, statusMessage: 'categoryId must be a positive integer' })
   }
 
   const db = useDB()
 
-  const dbUser = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, sessionUser.id))
-    .get()
+  let client
+  try {
+    const connected = await getConnectedLunchMoneyClient(db, sessionUser.id)
+    client = connected.client
+  } catch (error) {
+    if (error instanceof LMConnectionMissingError) {
+      throw createError({ statusCode: 400, statusMessage: 'Connect Lunch Money in Settings before using Impulse Check' })
+    }
 
-  if (!dbUser) {
-    throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
+    throw error
   }
 
-  const pulseResult = await calculatePulse(db, sessionUser.id, dbUser.householdId)
+  const pulseResult = await calculatePulse(db, sessionUser.id)
 
   const amountCents = Math.round(amount * 100)
   const pulseNowCents = pulseResult.pulse
@@ -74,96 +96,59 @@ export default defineEventHandler(async (event) => {
   let budgetRemainingAfterCents: number | null = null
   let budgetUsedPercentAfter: number | null = null
 
-  if (typeof categoryId === 'string' && categoryId.trim().length > 0) {
-    const category = pulseResult.budgetStatus.categories.find(item => item.categoryId === categoryId)
+  let monthlyDiscretionarySpentCents = 0
 
-    if (category) {
-      budgetCategoryName = category.categoryName
-      budgetRemainingAfterCents = category.remaining - amountCents
+  try {
+    const { startDate, endDate } = monthRange()
 
-      if (category.budgetAmount > 0) {
-        budgetUsedPercentAfter = ((category.spent + amountCents) / category.budgetAmount) * 100
-      } else {
-        budgetUsedPercentAfter = 0
+    const [summary, categoryRows, monthTransactions] = await Promise.all([
+      client.getBudgetSummary(startDate, endDate),
+      db
+        .select({
+          id: lmCategoriesCache.lmCategoryId,
+          name: lmCategoriesCache.name,
+          isIncome: lmCategoriesCache.isIncome,
+        })
+        .from(lmCategoriesCache)
+        .where(eq(lmCategoriesCache.userId, sessionUser.id)),
+      client.getTransactions({
+        startDate,
+        endDate,
+        includePending: false,
+        limit: 1000,
+      }),
+    ])
+
+    const categoryById = new Map(categoryRows.map(category => [category.id, category]))
+
+    monthlyDiscretionarySpentCents = monthTransactions.reduce((sum, tx) => {
+      const cents = decimalToCents(tx.amount)
+      if (cents <= 0) return sum
+
+      if (tx.category_id != null) {
+        const category = categoryById.get(tx.category_id)
+        if (category?.isIncome) return sum
+      }
+
+      return sum + cents
+    }, 0)
+
+    if (categoryId != null) {
+      const summaryCategory = summary.categories.find(category => category.category_id === categoryId)
+      const categoryMeta = categoryById.get(categoryId)
+      if (summaryCategory && categoryMeta) {
+        const budgeted = Math.max(0, decimalToCents(summaryCategory.totals.budgeted ?? 0))
+        const spent = Math.max(0, decimalToCents((summaryCategory.totals.other_activity ?? 0) + (summaryCategory.totals.recurring_activity ?? 0)))
+
+        budgetCategoryName = categoryMeta.name
+        budgetRemainingAfterCents = budgeted - spent - amountCents
+        budgetUsedPercentAfter = budgeted > 0
+          ? ((spent + amountCents) / budgeted) * 100
+          : 0
       }
     }
-  }
-
-  const accountRows = dbUser.householdId
-    ? await db
-        .select({
-          id: accounts.id,
-          userId: accounts.userId,
-          visibility: accounts.visibility,
-        })
-        .from(accounts)
-        .where(
-          or(
-            eq(accounts.userId, sessionUser.id),
-            and(
-              eq(accounts.householdId, dbUser.householdId),
-              ne(accounts.visibility, 'private'),
-            ),
-          ),
-        )
-    : await db
-        .select({
-          id: accounts.id,
-          userId: accounts.userId,
-          visibility: accounts.visibility,
-        })
-        .from(accounts)
-        .where(eq(accounts.userId, sessionUser.id))
-
-  const transactionVisibleAccountIds = accountRows
-    .filter(account => account.userId === sessionUser.id || account.visibility !== 'balance_only')
-    .map(account => account.id)
-
-  const now = new Date()
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-  const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
-  const monthStartStr = monthStart.toISOString().slice(0, 10)
-  const nextMonthStartStr = nextMonthStart.toISOString().slice(0, 10)
-
-  let monthlyDiscretionarySpentCents = 0
-  if (transactionVisibleAccountIds.length > 0) {
-    const recurringCategoryRows = await db
-      .select({ categoryId: recurringExpenses.categoryId })
-      .from(recurringExpenses)
-      .where(
-        and(
-          inArray(recurringExpenses.accountId, transactionVisibleAccountIds),
-          isNotNull(recurringExpenses.categoryId),
-        ),
-      )
-
-    const recurringCategoryIds = [...new Set(
-      recurringCategoryRows
-        .map(row => row.categoryId)
-        .filter((id): id is string => typeof id === 'string' && id.length > 0),
-    )]
-
-    const discretionaryConditions = [
-      inArray(transactions.accountId, transactionVisibleAccountIds),
-      gte(transactions.date, monthStartStr),
-      lt(transactions.date, nextMonthStartStr),
-      lt(transactions.amount, 0),
-      isNotNull(transactions.categoryId),
-      eq(categories.isEssential, false),
-      eq(transactions.isRecurring, false),
-    ]
-
-    if (recurringCategoryIds.length > 0) {
-      discretionaryConditions.push(not(inArray(transactions.categoryId, recurringCategoryIds)))
-    }
-
-    const discretionaryRows = await db
-      .select({ amount: transactions.amount })
-      .from(transactions)
-      .innerJoin(categories, eq(categories.id, transactions.categoryId))
-      .where(and(...discretionaryConditions))
-
-    monthlyDiscretionarySpentCents = discretionaryRows.reduce((sum, row) => sum + Math.abs(row.amount), 0)
+  } catch {
+    monthlyDiscretionarySpentCents = 0
   }
 
   const nearestGoal = await db
@@ -174,12 +159,8 @@ export default defineEventHandler(async (event) => {
     .from(savingsBuckets)
     .where(
       and(
-        dbUser.householdId
-          ? or(
-              eq(savingsBuckets.userId, sessionUser.id),
-              eq(savingsBuckets.householdId, dbUser.householdId),
-            )
-          : eq(savingsBuckets.userId, sessionUser.id),
+        eq(savingsBuckets.userId, sessionUser.id),
+        ne(savingsBuckets.status, 'completed'),
         isNotNull(savingsBuckets.targetDate),
         lt(savingsBuckets.currentAmount, savingsBuckets.targetAmount),
       ),

@@ -1,19 +1,10 @@
 <script setup lang="ts">
-import { buildGroupedLeafCategoryItems } from '../utils/categories'
 import { useImpulse } from '../composables/useImpulse'
-
-interface CategoryOption {
-  id: string
-  name: string
-  parentId?: string | null
-  isAssignable?: boolean
-}
 
 const {
   open,
   amount,
   description,
-  categoryId,
   result,
   checking,
   check,
@@ -21,21 +12,6 @@ const {
 } = useImpulse()
 
 const amountInputRef = ref<HTMLElement | null>(null)
-
-const { data: categoriesData } = useFetch<CategoryOption[]>('/api/categories')
-
-const categoryOptions = computed(() =>
-  buildGroupedLeafCategoryItems(categoriesData.value ?? [], {
-    emptyOption: { label: 'No category selected', value: '__none__' },
-  }),
-)
-
-const selectedCategoryValue = computed({
-  get: () => categoryId.value ?? '__none__',
-  set: (value: string) => {
-    categoryId.value = value === '__none__' ? null : value
-  },
-})
 
 const verdictMeta = computed(() => {
   if (!result.value) return null
@@ -92,7 +68,7 @@ watch(
           Quick reality check. No judgment, just your current numbers.
         </p>
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3">
           <UFormField label="How much does it cost?" required>
             <div ref="amountInputRef" class="impulse-input-wrap">
               <UInput
@@ -108,14 +84,6 @@ watch(
                 </template>
               </UInput>
             </div>
-          </UFormField>
-
-          <UFormField label="Budget category (optional)">
-            <USelect
-              v-model="selectedCategoryValue"
-              size="sm"
-              :items="categoryOptions"
-            />
           </UFormField>
         </div>
 

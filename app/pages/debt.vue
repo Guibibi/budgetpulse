@@ -474,9 +474,9 @@ onBeforeUnmount(() => {
       <div v-if="!hasCards" class="bp-surface-panel bp-accent-rail p-4 text-center">
         <UIcon name="i-heroicons-credit-card" class="mx-auto mb-2 h-10 w-10 text-gray-500" />
         <p class="text-base font-semibold text-gray-100">No credit cards tracked yet</p>
-        <p class="mt-1 text-sm text-gray-400">Add a credit card account to start tracking debt.</p>
+        <p class="mt-1 text-sm text-gray-400">Connect Lunch Money in Settings and refresh to load credit cards.</p>
         <UButton class="mt-3" size="sm" to="/settings" icon="i-heroicons-plus">
-          Add credit card
+          Open settings
         </UButton>
       </div>
 

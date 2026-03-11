@@ -1,6 +1,5 @@
 <script setup lang="ts">
 const { user, logout } = useAuth()
-const { hasPartner, fetchHousehold } = useHousehold()
 const route = useRoute()
 const impulseCheck = useImpulse()
 const LazyImpulseCheck = defineAsyncComponent(() => import('~/components/ImpulseCheck.vue'))
@@ -12,33 +11,26 @@ interface NavItem {
 }
 
 const financeLinks: NavItem[] = [
-  { label: 'Budget', to: '/budget', icon: 'i-heroicons-chart-bar-square' },
-  { label: 'Transactions', to: '/transactions', icon: 'i-heroicons-arrows-right-left' },
-  { label: 'Subscriptions', to: '/subscriptions', icon: 'i-heroicons-arrow-path' },
   { label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' },
   { label: 'Debt', to: '/debt', icon: 'i-heroicons-credit-card' },
 ]
 
-const primaryLinks = computed<NavItem[]>(() => [
+const primaryLinks: NavItem[] = [
   { label: 'Home', to: '/', icon: 'i-heroicons-home' },
-  { label: 'Finances', to: '/budget', icon: 'i-heroicons-wallet' },
-  ...(hasPartner.value ? [{ label: 'Household', to: '/household', icon: 'i-heroicons-user-group' }] : []),
-  { label: 'Setup', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
-])
+  { label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' },
+  { label: 'Debt', to: '/debt', icon: 'i-heroicons-credit-card' },
+  { label: 'Settings', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
+]
 
 const mobileTabs: NavItem[] = [
   { label: 'Home', to: '/', icon: 'i-heroicons-home' },
-  { label: 'Budget', to: '/budget', icon: 'i-heroicons-chart-bar-square' },
-  { label: 'Txns', to: '/transactions', icon: 'i-heroicons-arrows-right-left' },
-]
-
-const moreLinks = computed<NavItem[]>(() => [
-  { label: 'Subscriptions', to: '/subscriptions', icon: 'i-heroicons-arrow-path' },
   { label: 'Savings', to: '/savings', icon: 'i-heroicons-banknotes' },
   { label: 'Debt', to: '/debt', icon: 'i-heroicons-credit-card' },
-  ...(hasPartner.value ? [{ label: 'Household', to: '/household', icon: 'i-heroicons-user-group' }] : []),
+]
+
+const moreLinks: NavItem[] = [
   { label: 'Settings', to: '/settings', icon: 'i-heroicons-cog-6-tooth' },
-])
+]
 
 const mobileMenuOpen = ref(false)
 
@@ -52,7 +44,6 @@ function isFinanceRoute() {
 }
 
 function isPrimaryActive(link: NavItem) {
-  if (link.to === '/budget') return isFinanceRoute()
   return matchesRoute(link.to)
 }
 
@@ -61,7 +52,7 @@ function isSecondaryActive(link: NavItem) {
 }
 
 const activePrimaryLabel = computed(() => {
-  const active = primaryLinks.value.find(link => isPrimaryActive(link))
+  const active = primaryLinks.find(link => isPrimaryActive(link))
   return active?.label ?? 'BudgetPulse'
 })
 
@@ -85,12 +76,6 @@ watch(
     mobileMenuOpen.value = false
   },
 )
-
-onMounted(async () => {
-  if (user.value) {
-    await fetchHousehold()
-  }
-})
 </script>
 
 <template>

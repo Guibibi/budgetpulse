@@ -1,5 +1,5 @@
-import { and, eq, inArray, or } from 'drizzle-orm'
-import { savingsBuckets, users } from '../../database/schema'
+import { and, eq, inArray } from 'drizzle-orm'
+import { savingsBuckets } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 interface ReorderItem {
@@ -45,11 +45,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  const dbUser = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, sessionUser.id))
-    .get()
 
   const accessibleBuckets = await db
     .select({ id: savingsBuckets.id })
@@ -57,12 +52,7 @@ export default defineEventHandler(async (event) => {
     .where(
       and(
         inArray(savingsBuckets.id, ids),
-        dbUser?.householdId
-          ? or(
-              eq(savingsBuckets.userId, sessionUser.id),
-              eq(savingsBuckets.householdId, dbUser.householdId),
-            )
-          : eq(savingsBuckets.userId, sessionUser.id),
+        eq(savingsBuckets.userId, sessionUser.id),
       ),
     )
 

@@ -18,7 +18,7 @@ export function useImpulse() {
   const open = useState('impulse-open', () => false)
   const amount = useState<number | null>('impulse-amount', () => null)
   const description = useState('impulse-description', () => '')
-  const categoryId = useState<string | null>('impulse-category-id', () => null)
+  const categoryId = useState<number | null>('impulse-category-id', () => null)
   const result = useState<ImpulseCheckResult | null>('impulse-result', () => null)
   const checking = useState('impulse-checking', () => false)
 
@@ -35,7 +35,7 @@ export function useImpulse() {
         body: {
           amount: amount.value,
           description: description.value || undefined,
-          categoryId: categoryId.value || undefined,
+          categoryId: categoryId.value ?? undefined,
         },
       })
     } catch {

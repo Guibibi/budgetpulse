@@ -1,12 +1,11 @@
-import { and, eq, lt } from 'drizzle-orm'
-import { accounts } from '../../database/schema'
-import { useDB } from '../../utils/db'
 import {
   calculateMinimumPayment,
   simulatePayoff,
   type CardDebt,
   type DebtStrategy,
 } from '../../utils/debt-simulator'
+import { useDB } from '../../utils/db'
+import { getLMDebtCards } from '../../utils/lm-debt'
 
 function roundCurrency(value: number) {
   return Math.round(value * 100) / 100
@@ -30,27 +29,17 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  const creditCards = await db
-    .select()
-    .from(accounts)
-    .where(
-      and(
-        eq(accounts.userId, sessionUser.id),
-        eq(accounts.type, 'credit_card'),
-        lt(accounts.balance, 0),
-      ),
-    )
+  const creditCards = await getLMDebtCards(db, sessionUser.id)
 
-  const cards: CardDebt[] = creditCards.map(card => {
-    const balanceCents = Math.abs(card.balance)
-    return {
+  const cards: CardDebt[] = creditCards
+    .filter(card => card.balanceCents > 0)
+    .map(card => ({
       id: card.id,
       name: card.name,
-      balance: balanceCents / 100,
-      apr: card.interestRate ?? 0,
-      minimumPayment: calculateMinimumPayment(balanceCents) / 100,
-    }
-  })
+      balance: card.balanceCents / 100,
+      apr: card.aprDecimal,
+      minimumPayment: calculateMinimumPayment(card.balanceCents) / 100,
+    }))
 
   const totalMinimumPayment = cards.reduce((sum, card) => sum + card.minimumPayment, 0)
 

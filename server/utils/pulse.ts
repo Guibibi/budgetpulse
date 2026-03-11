@@ -1,12 +1,18 @@
-import { and, eq, gte, inArray, isNotNull, lt, ne, or } from 'drizzle-orm'
-import { accounts, categories, recurringExpenses, savingsBuckets, transactions } from '../database/schema'
+import { and, eq, gte, lte } from 'drizzle-orm'
+import {
+  lmAccountsCache,
+  lmCategoriesCache,
+  lmRecurringCache,
+  savingsBuckets,
+} from '../database/schema'
 import type { useDB } from './db'
+import { ensureWarmLMCache, getConnectedLunchMoneyClient } from './lm-cache'
+import { decimalToCents } from './lunchmoney'
 
 type DB = ReturnType<typeof useDB>
 
 export interface PulseBreakdown {
   checkingBalance: number
-  sharedCheckingBalance: number
   upcomingBills: number
   minDebtPayments: number
   savingsContributions: number
@@ -16,7 +22,7 @@ export interface PulseBreakdown {
 }
 
 export interface BudgetCategoryStatus {
-  categoryId: string
+  categoryId: number
   categoryName: string
   budgetAmount: number
   spent: number
@@ -26,7 +32,6 @@ export interface BudgetCategoryStatus {
 
 export interface PulseResult {
   pulse: number
-  isHousehold: boolean
   breakdown: PulseBreakdown
   budgetStatus: {
     totalBudgeted: number
@@ -36,220 +41,176 @@ export interface PulseResult {
   }
 }
 
-export async function calculatePulse(
-  db: DB,
-  userId: string,
-  householdId: string | null,
-): Promise<PulseResult> {
-  const accessibleAccounts = householdId
-    ? await db
-        .select({
-          id: accounts.id,
-          type: accounts.type,
-          balance: accounts.balance,
-          householdId: accounts.householdId,
-          visibility: accounts.visibility,
-        })
-        .from(accounts)
-        .where(
-          or(
-            eq(accounts.userId, userId),
-            and(
-              eq(accounts.householdId, householdId),
-              ne(accounts.visibility, 'private'),
-            ),
-          ),
-        )
-    : await db
-        .select({
-          id: accounts.id,
-          type: accounts.type,
-          balance: accounts.balance,
-          householdId: accounts.householdId,
-          visibility: accounts.visibility,
-        })
-        .from(accounts)
-        .where(eq(accounts.userId, userId))
+function isoDate(date: Date) {
+  return date.toISOString().slice(0, 10)
+}
 
-  const accountIds = accessibleAccounts.map(account => account.id)
+function monthRange(date = new Date()) {
+  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1))
+  const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0))
+  return {
+    startDate: isoDate(start),
+    endDate: isoDate(end),
+  }
+}
 
-  const checkingAccounts = accessibleAccounts.filter(account => account.type === 'checking')
-  const checkingBalanceCents = checkingAccounts.reduce((sum, account) => sum + account.balance, 0)
+function roundPercent(value: number) {
+  return Math.round(value * 100) / 100
+}
 
-  const sharedCheckingBalanceCents = householdId
-    ? checkingAccounts
-        .filter(account => account.householdId === householdId && account.visibility !== 'private')
-        .reduce((sum, account) => sum + account.balance, 0)
-    : 0
+export async function calculatePulse(db: DB, userId: string): Promise<PulseResult> {
+  await ensureWarmLMCache(db, userId)
 
-  const today = new Date()
-  const in14Days = new Date(today)
-  in14Days.setUTCDate(in14Days.getUTCDate() + 14)
+  const { client } = await getConnectedLunchMoneyClient(db, userId)
 
-  const todayStr = today.toISOString().slice(0, 10)
-  const in14DaysStr = in14Days.toISOString().slice(0, 10)
-
-  let upcomingBillsCents = 0
-  if (accountIds.length > 0) {
-    const upcoming = await db
-      .select({ amount: recurringExpenses.amount })
-      .from(recurringExpenses)
+  const [cachedAccounts, recurringItems, activeBuckets, categories] = await Promise.all([
+    db
+      .select({
+        type: lmAccountsCache.type,
+        balance: lmAccountsCache.balance,
+      })
+      .from(lmAccountsCache)
+      .where(eq(lmAccountsCache.userId, userId)),
+    db
+      .select({ amount: lmRecurringCache.amount })
+      .from(lmRecurringCache)
       .where(
         and(
-          inArray(recurringExpenses.accountId, accountIds),
-          gte(recurringExpenses.nextDue, todayStr),
-          lt(recurringExpenses.nextDue, in14DaysStr),
+          eq(lmRecurringCache.userId, userId),
+          gte(lmRecurringCache.nextDate, isoDate(new Date())),
+          lte(lmRecurringCache.nextDate, isoDate(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000))),
         ),
-      )
+      ),
+    db
+      .select({ monthlyContribution: savingsBuckets.monthlyContribution })
+      .from(savingsBuckets)
+      .where(
+        and(
+          eq(savingsBuckets.userId, userId),
+          eq(savingsBuckets.status, 'active'),
+        ),
+      ),
+    db
+      .select({
+        id: lmCategoriesCache.lmCategoryId,
+        name: lmCategoriesCache.name,
+        isIncome: lmCategoriesCache.isIncome,
+      })
+      .from(lmCategoriesCache)
+      .where(eq(lmCategoriesCache.userId, userId)),
+  ])
 
-    upcomingBillsCents = upcoming.reduce((sum, expense) => sum + Math.abs(expense.amount), 0)
-  }
+  const checkingBalance = cachedAccounts
+    .filter(account => account.type === 'cash')
+    .reduce((sum, account) => sum + account.balance, 0)
 
-  const creditCards = accessibleAccounts.filter(account => account.type === 'credit_card')
-  const minDebtPaymentsCents = creditCards.reduce((sum, card) => {
-    const balance = Math.abs(card.balance)
+  const creditCardBalances = cachedAccounts
+    .filter(account => account.type === 'credit')
+    .map(account => Math.max(0, Math.abs(account.balance)))
+
+  const minDebtPayments = creditCardBalances.reduce((sum, balance) => {
     if (balance <= 0) return sum
-    const minPayment = Math.max(Math.round(balance * 0.02), 1000)
-    return sum + minPayment
+    const minimum = Math.max(Math.round(balance * 0.02), 1000)
+    return sum + Math.min(minimum, balance)
   }, 0)
 
-  const debtCardCount = creditCards.filter(card => Math.abs(card.balance) > 0).length
+  const debtCardCount = creditCardBalances.filter(balance => balance > 0).length
 
-  const activeBuckets = householdId
-    ? await db
-        .select({ monthlyContribution: savingsBuckets.monthlyContribution })
-        .from(savingsBuckets)
-        .where(
-          and(
-            eq(savingsBuckets.status, 'active'),
-            or(
-              eq(savingsBuckets.userId, userId),
-              eq(savingsBuckets.householdId, householdId),
-            ),
-          ),
-        )
-    : await db
-        .select({ monthlyContribution: savingsBuckets.monthlyContribution })
-        .from(savingsBuckets)
-        .where(and(eq(savingsBuckets.userId, userId), eq(savingsBuckets.status, 'active')))
+  const upcomingBills = recurringItems.reduce((sum, item) => sum + Math.abs(item.amount), 0)
 
-  const savingsContributionsCents = activeBuckets.reduce((sum, bucket) => sum + bucket.monthlyContribution, 0)
+  const savingsContributions = activeBuckets.reduce((sum, bucket) => sum + bucket.monthlyContribution, 0)
   const savingsBucketCount = activeBuckets.length
 
-  let pendingCents = 0
-  if (accountIds.length > 0) {
-    const pendingTxns = await db
-      .select({ amount: transactions.amount })
-      .from(transactions)
-      .where(
-        and(
-          inArray(transactions.accountId, accountIds),
-          eq(transactions.isPending, true),
-          lt(transactions.amount, 0),
-        ),
-      )
+  let pendingTransactions = 0
+  try {
+    const today = new Date()
+    const pendingStart = new Date(today)
+    pendingStart.setUTCDate(pendingStart.getUTCDate() - 30)
 
-    pendingCents = pendingTxns.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
+    const pending = await client.getTransactions({
+      startDate: isoDate(pendingStart),
+      endDate: isoDate(today),
+      isPending: true,
+      includePending: true,
+      limit: 1000,
+    })
+
+    pendingTransactions = pending.reduce((sum, tx) => {
+      const cents = decimalToCents(tx.amount)
+      if (cents <= 0) return sum
+      return sum + cents
+    }, 0)
+  } catch {
+    pendingTransactions = 0
   }
 
-  const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
-  const nextMonthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1))
-  const monthStartStr = monthStart.toISOString().slice(0, 10)
-  const nextMonthStartStr = nextMonthStart.toISOString().slice(0, 10)
+  let budgetCategories: BudgetCategoryStatus[] = []
+  let totalBudgeted = 0
+  let totalSpent = 0
 
-  const categoryRows = await db
-    .select({
-      id: categories.id,
-      name: categories.name,
-      budgetAmount: categories.budgetAmount,
-    })
-    .from(categories)
-    .where(
-      householdId
-        ? or(
-            eq(categories.userId, userId),
-            eq(categories.householdId, householdId),
-          )
-        : eq(categories.userId, userId),
-    )
+  try {
+    const { startDate, endDate } = monthRange()
+    const summary = await client.getBudgetSummary(startDate, endDate)
+    const categoriesById = new Map(categories.map(category => [category.id, category]))
 
-  const totalBudgetedCents = categoryRows.reduce((sum, row) => sum + row.budgetAmount, 0)
+    budgetCategories = summary.categories
+      .map((category) => {
+        const categoryMeta = categoriesById.get(category.category_id)
+        if (categoryMeta?.isIncome) {
+          return null
+        }
 
-  const spentByCategory = new Map<string, number>()
-  let totalSpentCents = 0
+        const budgeted = Math.max(0, decimalToCents(category.totals.budgeted ?? 0))
+        const spent = Math.max(0, decimalToCents((category.totals.other_activity ?? 0) + (category.totals.recurring_activity ?? 0)))
+        const remaining = budgeted - spent
+        const percentUsed = budgeted > 0
+          ? roundPercent((spent / budgeted) * 100)
+          : 0
 
-  if (accountIds.length > 0) {
-    const budgetTxns = await db
-      .select({
-        amount: transactions.amount,
-        categoryId: transactions.categoryId,
+        totalBudgeted += budgeted
+        totalSpent += spent
+
+        return {
+          categoryId: category.category_id,
+          categoryName: categoryMeta?.name ?? `Category #${category.category_id}`,
+          budgetAmount: budgeted,
+          spent,
+          remaining,
+          percentUsed,
+        }
       })
-      .from(transactions)
-      .where(
-        and(
-          inArray(transactions.accountId, accountIds),
-          isNotNull(transactions.categoryId),
-          gte(transactions.date, monthStartStr),
-          lt(transactions.date, nextMonthStartStr),
-          lt(transactions.amount, 0),
-        ),
-      )
-
-    for (const tx of budgetTxns) {
-      const amount = Math.abs(tx.amount)
-      totalSpentCents += amount
-
-      if (!tx.categoryId) continue
-      spentByCategory.set(tx.categoryId, (spentByCategory.get(tx.categoryId) ?? 0) + amount)
-    }
+      .filter((category): category is BudgetCategoryStatus => category != null)
+      .sort((a, b) => b.percentUsed - a.percentUsed)
+  } catch {
+    budgetCategories = []
+    totalBudgeted = 0
+    totalSpent = 0
   }
 
-  const budgetCategories = categoryRows
-    .map((category): BudgetCategoryStatus => {
-      const spent = spentByCategory.get(category.id) ?? 0
-      const remaining = category.budgetAmount - spent
-      const percentUsed = category.budgetAmount > 0
-        ? Math.max(0, (spent / category.budgetAmount) * 100)
-        : 0
-
-      return {
-        categoryId: category.id,
-        categoryName: category.name,
-        budgetAmount: category.budgetAmount,
-        spent,
-        remaining,
-        percentUsed,
-      }
-    })
-    .sort((a, b) => b.percentUsed - a.percentUsed)
-
-  const budgetPercentUsed = totalBudgetedCents > 0
-    ? (totalSpentCents / totalBudgetedCents) * 100
+  const budgetPercentUsed = totalBudgeted > 0
+    ? roundPercent((totalSpent / totalBudgeted) * 100)
     : 0
 
-  const pulseCents =
-    checkingBalanceCents -
-    upcomingBillsCents -
-    minDebtPaymentsCents -
-    savingsContributionsCents -
-    pendingCents
+  const pulse = checkingBalance
+    - upcomingBills
+    - minDebtPayments
+    - savingsContributions
+    - pendingTransactions
 
   return {
-    pulse: pulseCents,
-    isHousehold: householdId != null,
+    pulse,
     breakdown: {
-      checkingBalance: checkingBalanceCents,
-      sharedCheckingBalance: sharedCheckingBalanceCents,
-      upcomingBills: upcomingBillsCents,
-      minDebtPayments: minDebtPaymentsCents,
+      checkingBalance,
+      upcomingBills,
+      minDebtPayments,
       debtCardCount,
-      savingsContributions: savingsContributionsCents,
+      savingsContributions,
       savingsBucketCount,
-      pendingTransactions: pendingCents,
+      pendingTransactions,
     },
     budgetStatus: {
-      totalBudgeted: totalBudgetedCents,
-      totalSpent: totalSpentCents,
+      totalBudgeted,
+      totalSpent,
       percentUsed: budgetPercentUsed,
       categories: budgetCategories,
     },

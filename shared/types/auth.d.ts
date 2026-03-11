@@ -3,9 +3,6 @@ declare module '#auth-utils' {
     id: string
     name: string
     email: string
-    householdId: string | null
-    householdName: string | null
-    role: 'owner' | 'partner'
   }
 }
 

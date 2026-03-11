@@ -1,5 +1,5 @@
-import { and, desc, eq, or } from 'drizzle-orm'
-import { savingsBuckets, savingsTransactions, users } from '../../../database/schema'
+import { and, desc, eq } from 'drizzle-orm'
+import { savingsBuckets, savingsTransactions } from '../../../database/schema'
 import { useDB } from '../../../utils/db'
 import { serializeSavingsTransaction } from '../../../utils/savings'
 
@@ -12,11 +12,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  const dbUser = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, sessionUser.id))
-    .get()
 
   const bucket = await db
     .select({ id: savingsBuckets.id })
@@ -24,12 +19,7 @@ export default defineEventHandler(async (event) => {
     .where(
       and(
         eq(savingsBuckets.id, id),
-        dbUser?.householdId
-          ? or(
-              eq(savingsBuckets.userId, sessionUser.id),
-              eq(savingsBuckets.householdId, dbUser.householdId),
-            )
-          : eq(savingsBuckets.userId, sessionUser.id),
+        eq(savingsBuckets.userId, sessionUser.id),
       ),
     )
     .get()

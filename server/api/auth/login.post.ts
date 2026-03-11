@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { eq } from 'drizzle-orm'
-import { households, users } from '../../database/schema'
+import { users } from '../../database/schema'
 import { useDB } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -19,12 +19,8 @@ export default defineEventHandler(async (event) => {
       name: users.name,
       email: users.email,
       passwordHash: users.passwordHash,
-      householdId: users.householdId,
-      role: users.role,
-      householdName: households.name,
     })
     .from(users)
-    .leftJoin(households, eq(households.id, users.householdId))
     .where(eq(users.email, email))
     .get()
 
@@ -41,9 +37,6 @@ export default defineEventHandler(async (event) => {
     id: row.id,
     name: row.name,
     email: row.email,
-    householdId: row.householdId ?? null,
-    householdName: row.householdName ?? null,
-    role: row.role,
   }
 
   await setUserSession(event, { user })

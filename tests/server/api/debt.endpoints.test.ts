@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 import type { Mock } from 'vitest'
 import { createTestDb } from '../../helpers/test-db'
-import { accounts, users } from '../../../server/database/schema'
+import { lmAccountExtras, lmAccountsCache, users } from '../../../server/database/schema'
 
 const mocks = vi.hoisted(() => ({
   useDB: vi.fn(),
@@ -40,51 +40,78 @@ describe('debt endpoints', () => {
       createdAt: NOW,
     })
 
-    await db.insert(accounts).values([
+    await db.insert(lmAccountsCache).values([
       {
-        id: 'cc-1',
+        lmAccountId: 1001,
         userId: USER_ID,
         name: 'Card One',
-        type: 'credit_card',
-        balance: -100000,
-        peakBalance: 120000,
-        interestRate: 0.24,
+        type: 'credit',
+        balance: 100000,
+        currency: 'usd',
+        institutionName: 'Bank One',
         creditLimit: 200000,
-        visibility: 'private',
-        createdAt: NOW,
+        isPlaid: true,
+        lastUpdated: NOW,
       },
       {
-        id: 'cc-2',
+        lmAccountId: 1002,
         userId: USER_ID,
         name: 'Card Two',
-        type: 'credit_card',
-        balance: -50000,
-        peakBalance: 60000,
-        interestRate: 0.12,
+        type: 'credit',
+        balance: 50000,
+        currency: 'usd',
+        institutionName: 'Bank Two',
         creditLimit: 100000,
-        visibility: 'private',
-        createdAt: NOW,
+        isPlaid: true,
+        lastUpdated: NOW,
       },
       {
-        id: 'cc-3',
+        lmAccountId: 1003,
         userId: USER_ID,
         name: 'Refund Card',
-        type: 'credit_card',
-        balance: 25000,
-        peakBalance: 50000,
-        interestRate: 0.18,
+        type: 'credit',
+        balance: 0,
+        currency: 'usd',
+        institutionName: 'Bank Three',
         creditLimit: 50000,
-        visibility: 'private',
-        createdAt: NOW,
+        isPlaid: true,
+        lastUpdated: NOW,
       },
       {
-        id: 'checking',
+        lmAccountId: 1004,
         userId: USER_ID,
         name: 'Checking',
-        type: 'checking',
+        type: 'cash',
         balance: 500000,
-        visibility: 'private',
-        createdAt: NOW,
+        currency: 'usd',
+        institutionName: 'Bank Four',
+        creditLimit: null,
+        isPlaid: true,
+        lastUpdated: NOW,
+      },
+    ])
+
+    await db.insert(lmAccountExtras).values([
+      {
+        lmAccountId: 1001,
+        userId: USER_ID,
+        interestRate: 0.24,
+        peakBalance: 120000,
+        lastUpdated: NOW,
+      },
+      {
+        lmAccountId: 1002,
+        userId: USER_ID,
+        interestRate: 0.12,
+        peakBalance: 60000,
+        lastUpdated: NOW,
+      },
+      {
+        lmAccountId: 1003,
+        userId: USER_ID,
+        interestRate: 0.18,
+        peakBalance: 50000,
+        lastUpdated: NOW,
       },
     ])
   })
@@ -105,7 +132,7 @@ describe('debt endpoints', () => {
     expect(result.totalUtilization).toBeCloseTo(42.86, 2)
     expect(result.highestEverDebt).toBe(2300)
     expect(result.cards).toHaveLength(3)
-    const refundCard = result.cards.find((card: { id: string }) => card.id === 'cc-3')
+    const refundCard = result.cards.find((card: { id: string }) => card.id === '1003')
     expect(refundCard).toMatchObject({
       balance: 0,
       minimumPayment: 0,

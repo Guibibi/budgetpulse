@@ -1,5 +1,5 @@
-import { and, eq, or } from 'drizzle-orm'
-import { savingsBuckets, users } from '../../database/schema'
+import { and, eq } from 'drizzle-orm'
+import { savingsBuckets } from '../../database/schema'
 import { useDB } from '../../utils/db'
 import { dollarsToCents, normalizeDate, serializeSavingsBucket, type SavingsBucketStatus } from '../../utils/savings'
 
@@ -22,7 +22,6 @@ export default defineEventHandler(async (event) => {
     targetDate,
     priority,
     status,
-    isHousehold,
   } = body ?? {}
 
   if (name != null && (typeof name !== 'string' || !name.trim())) {
@@ -60,11 +59,6 @@ export default defineEventHandler(async (event) => {
   }
 
   const db = useDB()
-  const dbUser = await db
-    .select({ householdId: users.householdId })
-    .from(users)
-    .where(eq(users.id, sessionUser.id))
-    .get()
 
   const existing = await db
     .select()
@@ -72,12 +66,7 @@ export default defineEventHandler(async (event) => {
     .where(
       and(
         eq(savingsBuckets.id, id),
-        dbUser?.householdId
-          ? or(
-              eq(savingsBuckets.userId, sessionUser.id),
-              eq(savingsBuckets.householdId, dbUser.householdId),
-            )
-          : eq(savingsBuckets.userId, sessionUser.id),
+        eq(savingsBuckets.userId, sessionUser.id),
       ),
     )
     .get()
@@ -101,19 +90,6 @@ export default defineEventHandler(async (event) => {
     ? (existing.completedAt ?? nowIso)
     : null
 
-  let nextHouseholdId: string | null | undefined
-  if (isHousehold !== undefined) {
-    if (typeof isHousehold !== 'boolean') {
-      throw createError({ statusCode: 400, statusMessage: 'isHousehold must be a boolean' })
-    }
-
-    if (isHousehold && !dbUser?.householdId) {
-      throw createError({ statusCode: 400, statusMessage: 'Join a household before sharing savings buckets' })
-    }
-
-    nextHouseholdId = isHousehold ? (dbUser?.householdId ?? null) : null
-  }
-
   const updated = await db
     .update(savingsBuckets)
     .set({
@@ -130,11 +106,11 @@ export default defineEventHandler(async (event) => {
       priority: priority != null ? Math.max(1, Math.trunc(priority)) : undefined,
       status: nextStatus,
       completedAt,
-      householdId: nextHouseholdId,
     })
     .where(eq(savingsBuckets.id, id))
     .returning()
     .get()
+
   if (!updated) {
     throw createError({ statusCode: 404, statusMessage: 'Savings bucket not found' })
   }
