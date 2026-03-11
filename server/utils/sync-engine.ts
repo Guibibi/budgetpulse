@@ -17,6 +17,7 @@ export interface SyncResult {
   updated: number
   skipped: number
   categorized: number
+  errors: string[]
 }
 
 const STALE_DATA_DAYS = 14
@@ -28,15 +29,17 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     updated: 0,
     skipped: 0,
     categorized: 0,
+    errors: [],
   }
   const insertedTransactions: SubscriptionTransactionCandidate[] = []
 
   // 1. Load the user's SimpleFIN connection
-  const [connection] = await db
+  const connection = await db
     .select()
     .from(simplefinConnections)
     .where(eq(simplefinConnections.userId, userId))
     .limit(1)
+    .get()
 
   if (!connection) {
     throw new Error(`No SimpleFIN connection found for user ${userId}`)
@@ -130,6 +133,11 @@ export async function syncUser(userId: string): Promise<SyncResult> {
     const client = new SimpleFinClient(accessUrl)
     await consumeSimpleFinQuota(connection.id, { endpoint: 'accounts' })
     const sfResponse = await client.fetchAccounts(startDate)
+    console.log('[simplefin] raw response:', JSON.stringify(sfResponse, null, 2))
+
+    if (Array.isArray(sfResponse.errors)) {
+      result.errors.push(...sfResponse.errors)
+    }
 
     // 6. Load categorization rules once for batch use
     const rules = await loadRules(userId)
@@ -157,11 +165,12 @@ export async function syncUser(userId: string): Promise<SyncResult> {
       // 7b. Process transactions
       for (const sfTxn of sfAccount.transactions) {
         // Check if this simplefinId already exists
-        const [existing] = await db
+        const existing = await db
           .select()
           .from(transactions)
           .where(eq(transactions.simplefinId, sfTxn.id))
           .limit(1)
+          .get()
 
         if (existing) {
           // If it was pending and now it's posted, update it
@@ -187,7 +196,7 @@ export async function syncUser(userId: string): Promise<SyncResult> {
         // Insert new transaction
         const description = sfTxn.payee || sfTxn.description
         const amountCents = Math.round(parseFloat(sfTxn.amount) * 100)
-        const date = new Date(sfTxn.posted * 1000).toISOString().split('T')[0]
+        const date = new Date(sfTxn.posted * 1000).toISOString().slice(0, 10)
 
         const categoryId = await categorize(description, userId, rules)
 

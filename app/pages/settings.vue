@@ -416,7 +416,7 @@
             <p class="text-sm text-gray-500">
               Invite a partner from this section to start shared budgeting.
             </p>
-            <UButton size="sm" icon="i-heroicons-arrow-path" @click="fetchHousehold">Refresh</UButton>
+            <UButton size="sm" icon="i-heroicons-arrow-path" @click="() => fetchHousehold()">Refresh</UButton>
           </div>
           </template>
         </UCard>
@@ -1006,6 +1006,8 @@ interface Account {
 }
 
 const accounts = ref<Account[]>([])
+type AccountType = Account['type']
+type AccountVisibility = Account['visibility']
 
 const columns = [
   { accessorKey: 'name', header: 'Name' },
@@ -1028,12 +1030,7 @@ const visibilityOptions = [
   { label: 'Balance Only', value: 'balance_only' },
 ]
 
-const accountRows = computed(() =>
-  accounts.value.map((a) => ({
-    ...a,
-    type: typeOptions.find((t) => t.value === a.type)?.label ?? a.type,
-  })),
-)
+const accountRows = computed(() => accounts.value)
 
 const showModal = ref(false)
 const editingAccount = ref<Account | null>(null)
@@ -1042,11 +1039,11 @@ const formError = ref('')
 
 const defaultForm = () => ({
   name: '',
-  type: 'checking' as string,
+  type: 'checking' as AccountType,
   balance: 0,
   creditLimit: null as number | null,
   interestRate: null as number | null,
-  visibility: 'private',
+  visibility: 'private' as AccountVisibility,
 })
 
 const form = ref(defaultForm())
@@ -1142,11 +1139,10 @@ function openAddModal() {
 }
 
 function openEditModal(account: Account) {
-  const normalizedType = typeOptions.find((option) => option.label === account.type)?.value ?? account.type
   editingAccount.value = account
   form.value = {
     name: account.name,
-    type: normalizedType,
+    type: account.type,
     balance: account.balance,
     creditLimit: account.creditLimit,
     interestRate: account.interestRate,
@@ -1395,6 +1391,7 @@ interface SyncResult {
   updated: number
   skipped: number
   categorized: number
+  errors: string[]
 }
 
 interface MapAccountResponse extends Account {
@@ -1565,6 +1562,9 @@ async function syncNow() {
       title: `Sync complete: ${result.synced} new transactions, ${result.updated} updated.`,
       color: 'success',
     })
+    for (const err of result.errors ?? []) {
+      toast.add({ title: err, color: 'warning', duration: 8000 })
+    }
   } catch (err: unknown) {
     const e = err as { data?: { statusMessage?: string } }
     toast.add({ title: e?.data?.statusMessage ?? 'Sync failed. Please try again.', color: 'error' })
