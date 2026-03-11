@@ -12,10 +12,10 @@
           </div>
           <div class="tx-headline-actions">
             <p class="tx-range-pill">Showing {{ shownRangeLabel }}</p>
-            <UButton color="neutral" variant="outline" icon="i-heroicons-arrow-path" @click="loadTransactions(1)">
+            <UButton size="sm" color="neutral" variant="outline" icon="i-heroicons-arrow-path" @click="loadTransactions(1)">
               Refresh
             </UButton>
-            <UButton icon="i-heroicons-plus" @click="openAddModal">
+            <UButton size="sm" icon="i-heroicons-plus" @click="openAddModal">
               Add transaction
             </UButton>
           </div>
@@ -25,6 +25,7 @@
           <div class="tx-toolbar-main">
             <UInput
               v-model="filters.search"
+              size="sm"
               class="tx-search-input"
               placeholder="Search merchant, note, or amount..."
               icon="i-heroicons-magnifying-glass"
@@ -32,6 +33,7 @@
             />
             <div class="tx-toolbar-actions">
               <UButton
+                size="sm"
                 color="neutral"
                 variant="ghost"
                 :icon="showAdvancedFilters ? 'i-heroicons-funnel-solid' : 'i-heroicons-funnel'"
@@ -39,8 +41,8 @@
               >
                 {{ advancedFilterLabel }}
               </UButton>
-              <UButton variant="outline" @click="clearFilters">Clear filters</UButton>
-              <UButton @click="loadTransactions(1)">Apply filters</UButton>
+              <UButton size="sm" variant="outline" @click="clearFilters">Clear filters</UButton>
+              <UButton size="sm" @click="loadTransactions(1)">Apply filters</UButton>
             </div>
           </div>
 
@@ -78,10 +80,11 @@
           </div>
 
           <div class="tx-advanced" :data-open="showAdvancedFilters">
-            <div class="tx-advanced-inner grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="tx-advanced-inner grid grid-cols-1 gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-4">
               <UFormField label="Account">
                 <USelect
                   v-model="filters.accountId"
+                  size="sm"
                   :items="accountFilterOptions"
                   placeholder="All accounts"
                 />
@@ -90,6 +93,7 @@
               <UFormField label="Category">
                 <USelect
                   v-model="filters.categoryId"
+                  size="sm"
                   :items="categoryFilterOptions"
                   placeholder="All categories"
                 />
@@ -102,6 +106,7 @@
                     color="neutral"
                     variant="outline"
                     icon="i-heroicons-calendar-days"
+                    size="sm"
                     class="w-full justify-start"
                   >
                     {{ formatFilterDateLabel(filters.startDate, 'Any start date') }}
@@ -124,6 +129,7 @@
                     color="neutral"
                     variant="outline"
                     icon="i-heroicons-calendar-days"
+                    size="sm"
                     class="w-full justify-start"
                   >
                     {{ formatFilterDateLabel(filters.endDate, 'Any end date') }}
@@ -144,9 +150,9 @@
 
         <div
           v-if="categoryBudgetContext"
-          class="bp-accent-notice rounded-xl px-4 py-3"
+          class="bp-accent-notice rounded-xl px-2.5 py-2"
         >
-          <p class="text-sm text-primary-100/90">
+          <p class="text-xs text-primary-100/90">
             {{ categoryBudgetContext.name }}:
             {{ formatDollars(categoryBudgetContext.spent) }} of {{ formatDollars(categoryBudgetContext.budgetAmount) }}
             used this month ({{ Math.round(categoryBudgetContext.percentUsed) }}%).
@@ -171,6 +177,10 @@
               <p class="tx-summary-label">Pending</p>
               <p class="tx-summary-value text-amber-300">{{ pendingCount }}</p>
             </div>
+            <div class="tx-summary-item">
+              <p class="tx-summary-label">Unverified</p>
+              <p class="tx-summary-value" :class="unverifiedCount > 0 ? 'text-amber-300' : 'text-emerald-300'">{{ unverifiedCount }}</p>
+            </div>
           </div>
 
           <div class="tx-table-wrap hidden lg:block">
@@ -185,6 +195,17 @@
               <template #date-cell="{ row }">
                 <span class="text-[0.79rem] text-gray-300">{{ formatDate(row.original.date) }}</span>
               </template>
+              <template #verified-cell="{ row }">
+                <button
+                  type="button"
+                  class="tx-verify-btn"
+                  :class="{ 'tx-verify-btn--checked': row.original.isVerified }"
+                  :title="row.original.isVerified ? 'Verified — click to unverify' : 'Click to mark as verified'"
+                  @click.stop="toggleVerified(row.original)"
+                >
+                  <UIcon :name="row.original.isVerified ? 'i-heroicons-check-circle-solid' : 'i-heroicons-check-circle'" class="h-4 w-4" />
+                </button>
+              </template>
               <template #description-cell="{ row }">
                 <div class="tx-description-cell">
                   <span class="truncate text-[0.88rem] font-medium text-gray-100" :title="row.original.description">
@@ -198,6 +219,33 @@
                     <UBadge v-if="row.original.isPending" color="warning" size="xs" variant="soft">Pending</UBadge>
                   </div>
                 </div>
+              </template>
+              <template #note-cell="{ row }">
+                <div v-if="editingNoteId === row.original.id" class="tx-note-inline" @click.stop>
+                  <UInput
+                    v-model="editingNoteValue"
+                    size="xs"
+                    class="tx-note-inline-input"
+                    placeholder="Add a note..."
+                    @keyup.enter="saveInlineNote(row.original)"
+                    @keyup.escape="cancelEditNote"
+                    @blur="saveInlineNote(row.original)"
+                  />
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="tx-note-cell-btn"
+                  @click.stop="startEditNote(row.original)"
+                >
+                  <span v-if="row.original.note" class="tx-note-text" :title="row.original.note">
+                    {{ row.original.note }}
+                  </span>
+                  <span v-else class="tx-note-placeholder">
+                    <UIcon name="i-heroicons-pencil-square" class="h-3 w-3" />
+                    Add note
+                  </span>
+                </button>
               </template>
               <template #amount-cell="{ row }">
                 <span class="text-[0.9rem] font-semibold tabular-nums" :class="amountClass(row.original.amount)">
@@ -267,7 +315,41 @@
               >
                 <div class="flex items-start justify-between gap-3">
                   <div class="min-w-0">
-                    <p class="truncate font-medium text-gray-100" :title="tx.description">{{ tx.description }}</p>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        class="tx-verify-btn"
+                        :class="{ 'tx-verify-btn--checked': tx.isVerified }"
+                        :title="tx.isVerified ? 'Verified — click to unverify' : 'Click to mark as verified'"
+                        @click.stop="toggleVerified(tx)"
+                      >
+                        <UIcon :name="tx.isVerified ? 'i-heroicons-check-circle-solid' : 'i-heroicons-check-circle'" class="h-4 w-4" />
+                      </button>
+                      <p class="truncate font-medium text-gray-100" :title="tx.description">{{ tx.description }}</p>
+                    </div>
+                    <div v-if="editingNoteId === tx.id" class="tx-note-inline mt-0.5" @click.stop>
+                      <UInput
+                        v-model="editingNoteValue"
+                        size="xs"
+                        class="tx-note-inline-input"
+                        placeholder="Add a note..."
+                        @keyup.enter="saveInlineNote(tx)"
+                        @keyup.escape="cancelEditNote"
+                        @blur="saveInlineNote(tx)"
+                      />
+                    </div>
+                    <button
+                      v-else
+                      type="button"
+                      class="tx-note-cell-btn mt-0.5"
+                      @click.stop="startEditNote(tx)"
+                    >
+                      <span v-if="tx.note" class="truncate text-xs text-gray-400">{{ tx.note }}</span>
+                      <span v-else class="tx-note-placeholder text-xs">
+                        <UIcon name="i-heroicons-pencil-square" class="h-3 w-3" />
+                        Add note
+                      </span>
+                    </button>
                     <div class="mt-1 flex flex-wrap items-center gap-2">
                       <UBadge :color="tx.amount >= 0 ? 'success' : 'warning'" size="xs" variant="soft">
                         {{ tx.amount >= 0 ? 'Inflow' : 'Outflow' }}
@@ -281,7 +363,7 @@
                   </p>
                 </div>
 
-                <dl class="mt-3 grid grid-cols-2 gap-3 text-xs">
+                <dl class="mt-2.5 grid grid-cols-2 gap-2.5 text-xs">
                   <div>
                     <dt class="text-gray-500">Date</dt>
                     <dd class="mt-1 text-gray-200">{{ formatDate(tx.date) }}</dd>
@@ -312,7 +394,7 @@
 
                 <div
                   v-if="hasSharedContext && tx.isSharedAccount && tx.amount < 0"
-                  class="mt-3 rounded-lg border border-primary-900/60 bg-primary-950/20 p-2.5"
+                  class="mt-2.5 rounded-lg border border-primary-900/60 bg-primary-950/20 p-2"
                 >
                   <p class="mb-2 text-xs uppercase tracking-[0.12em] text-primary-300">Responsibility</p>
                   <div class="flex items-center justify-between gap-2">
@@ -326,7 +408,7 @@
                   </div>
                 </div>
 
-                <div class="mt-3 flex flex-wrap gap-2">
+                <div class="mt-2.5 flex flex-wrap gap-2">
                   <UButton size="xs" color="neutral" variant="soft" icon="i-heroicons-pencil-square" @click="openEditModal(tx)">
                     Edit
                   </UButton>
@@ -347,12 +429,12 @@
               </article>
             </template>
 
-            <div v-else class="rounded-xl border border-dashed border-gray-700 px-4 py-8 text-center text-sm text-gray-400">
+            <div v-else class="rounded-xl border border-dashed border-gray-700 px-3 py-5 text-center text-sm text-gray-400">
               No transactions match these filters. Try widening the date range or clearing a filter.
             </div>
           </div>
 
-          <div v-if="totalPages > 1" class="mt-5 flex justify-center">
+          <div v-if="totalPages > 1" class="mt-3 flex justify-center">
             <UPagination v-model:page="currentPage" :total="total" :items-per-page="limit" />
           </div>
         </UCard>
@@ -361,9 +443,9 @@
       <aside class="tx-rail hidden xl:flex">
         <section class="tx-rail-panel tx-rail-panel-review">
           <p class="tx-rail-overline">Review queue</p>
-          <p class="tx-rail-big">{{ pendingCount }}</p>
+          <p class="tx-rail-big">{{ unverifiedCount }}</p>
           <p class="tx-rail-copy">
-            {{ pendingCount === 1 ? 'transaction needs a category.' : 'transactions need categories.' }}
+            {{ unverifiedCount === 1 ? 'transaction needs review.' : 'transactions need review.' }}
           </p>
         </section>
 
@@ -427,42 +509,42 @@
           This will remove it from your account balance and budget totals.
         </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
-        <div class="flex justify-end gap-2 mt-4">
-          <UButton variant="outline" @click="showDeleteModal = false">Cancel</UButton>
-          <UButton color="error" :loading="deleting" @click="deleteTransaction">Delete</UButton>
+        <div class="mt-3 flex justify-end gap-2">
+          <UButton size="sm" variant="outline" @click="showDeleteModal = false">Cancel</UButton>
+          <UButton size="sm" color="error" :loading="deleting" @click="deleteTransaction">Delete</UButton>
         </div>
       </template>
     </UModal>
 
     <UModal v-model:open="showRecurringModal" title="Mark as recurring" class="bp-modal-compact">
       <template #body>
-        <form class="space-y-4" @submit.prevent="createRecurringSubscription">
+        <form class="space-y-3" @submit.prevent="createRecurringSubscription">
           <UFormField label="Name" required>
-            <UInput v-model="recurringForm.name" />
+            <UInput v-model="recurringForm.name" size="sm" />
           </UFormField>
 
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <UFormField label="Amount" required>
-              <UInput v-model.number="recurringForm.amount" type="number" min="0.01" step="0.01" />
+              <UInput v-model.number="recurringForm.amount" size="sm" type="number" min="0.01" step="0.01" />
             </UFormField>
             <UFormField label="Frequency" required>
-              <USelect v-model="recurringForm.frequency" :items="recurringFrequencyOptions" />
+              <USelect v-model="recurringForm.frequency" size="sm" :items="recurringFrequencyOptions" />
             </UFormField>
           </div>
 
           <UFormField label="Account" required>
-            <USelect v-model="recurringForm.accountId" :items="recurringAccountOptions" />
+            <USelect v-model="recurringForm.accountId" size="sm" :items="recurringAccountOptions" />
           </UFormField>
 
           <UFormField label="Category">
-            <USelect v-model="recurringForm.categoryId" :items="recurringCategoryOptions" />
+            <USelect v-model="recurringForm.categoryId" size="sm" :items="recurringCategoryOptions" />
           </UFormField>
 
           <p v-if="recurringError" class="text-sm text-red-500">{{ recurringError }}</p>
 
           <div class="flex justify-end gap-2">
-            <UButton type="button" variant="outline" color="neutral" @click="showRecurringModal = false">Cancel</UButton>
-            <UButton type="submit" :loading="creatingRecurring">Add Subscription</UButton>
+            <UButton type="button" size="sm" variant="outline" color="neutral" @click="showRecurringModal = false">Cancel</UButton>
+            <UButton type="submit" size="sm" :loading="creatingRecurring">Add Subscription</UButton>
           </div>
         </form>
       </template>
@@ -526,6 +608,8 @@ interface Transaction {
   isRecurring: boolean
   isPending: boolean
   simplefinId: string | null
+  note: string | null
+  isVerified: boolean
   splitType: 'equal' | 'custom' | 'mine' | 'theirs' | null
   assignedTo: string | null
   assignedToName: string | null
@@ -569,6 +653,7 @@ const displayedTransactions = computed(() =>
     : transactions.value.filter(tx => !tx.isPending),
 )
 const pendingCount = computed(() => transactions.value.filter(tx => tx.isPending).length)
+const unverifiedCount = computed(() => transactions.value.filter(tx => !tx.isVerified).length)
 const hasTransactions = computed(() => displayedTransactions.value.length > 0)
 const pageOutflowTotal = computed(() =>
   Math.abs(
@@ -648,6 +733,16 @@ const advancedFilterLabel = computed(() => {
 const columns = computed(() => {
   const items: Array<Record<string, any>> = [
     {
+      id: 'verified',
+      header: '',
+      meta: {
+        class: {
+          th: 'w-9 max-w-9',
+          td: 'w-9 max-w-9',
+        },
+      },
+    },
+    {
       accessorKey: 'date',
       header: 'Date',
       meta: {
@@ -661,7 +756,16 @@ const columns = computed(() => {
       header: 'Description',
       meta: {
         class: {
-          th: 'min-w-[18rem]',
+          th: 'min-w-[14rem]',
+        },
+      },
+    },
+    {
+      accessorKey: 'note',
+      header: 'Note',
+      meta: {
+        class: {
+          th: 'min-w-[10rem]',
         },
       },
     },
@@ -910,6 +1014,7 @@ function transactionToForm(tx: Transaction) {
     date: tx.date,
     accountId: tx.accountId,
     categoryId: tx.categoryId,
+    note: tx.note,
   }
 }
 
@@ -999,6 +1104,58 @@ async function loadTransactions(page = currentPage.value) {
     transactions.value = []
   } finally {
     loading.value = false
+  }
+}
+
+const editingNoteId = ref<string | null>(null)
+const editingNoteValue = ref('')
+
+function startEditNote(tx: Transaction) {
+  editingNoteId.value = tx.id
+  editingNoteValue.value = tx.note ?? ''
+  nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>('.tx-note-inline-input input')
+    input?.focus()
+  })
+}
+
+function cancelEditNote() {
+  editingNoteId.value = null
+  editingNoteValue.value = ''
+}
+
+async function saveInlineNote(tx: Transaction) {
+  const newNote = editingNoteValue.value.trim() || null
+  const oldNote = tx.note
+  if (newNote === oldNote) {
+    cancelEditNote()
+    return
+  }
+  tx.note = newNote
+  cancelEditNote()
+  try {
+    await $fetch(`/api/transactions/${tx.id}`, {
+      method: 'PUT',
+      body: { note: newNote },
+    })
+  } catch {
+    tx.note = oldNote
+    toast.add({ title: 'Could not update note.', color: 'error' })
+  }
+}
+
+async function toggleVerified(tx: Transaction) {
+  const newValue = !tx.isVerified
+  // Optimistic update
+  tx.isVerified = newValue
+  try {
+    await $fetch(`/api/transactions/${tx.id}`, {
+      method: 'PUT',
+      body: { isVerified: newValue },
+    })
+  } catch {
+    tx.isVerified = !newValue
+    toast.add({ title: 'Could not update verification status.', color: 'error' })
   }
 }
 
@@ -1121,6 +1278,7 @@ async function handleTransactionSubmit(data: {
   date: string
   accountId: string
   categoryId: string | null
+  note: string | null
 }) {
   submitError.value = ''
   try {
@@ -1318,28 +1476,28 @@ onMounted(() => {
 <style scoped>
 .tx-page {
   width: 100%;
-  padding: clamp(0.8rem, 2vw, 1.4rem) clamp(0.6rem, 1.8vw, 1.1rem) 1.75rem;
+  padding: clamp(0.5rem, 1.4vw, 0.9rem) clamp(0.45rem, 1.2vw, 0.8rem) 1.1rem;
 }
 
 .tx-ledger-shell {
   display: grid;
-  gap: clamp(0.85rem, 1.4vw, 1.2rem);
+  gap: clamp(0.65rem, 1.1vw, 0.95rem);
   align-items: start;
 }
 
 .tx-main {
   display: grid;
-  gap: clamp(0.7rem, 1.4vw, 1rem);
+  gap: clamp(0.55rem, 1.1vw, 0.82rem);
   min-width: 0;
 }
 
 .tx-headline {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.9rem;
+  gap: 0.7rem;
   align-items: flex-end;
   justify-content: space-between;
-  padding: clamp(0.2rem, 0.6vw, 0.35rem) 0.15rem;
+  padding: 0.1rem;
 }
 
 .tx-kicker {
@@ -1352,23 +1510,23 @@ onMounted(() => {
 
 .tx-month-title {
   margin-top: 0.12rem;
-  font-size: clamp(1.6rem, 2.3vw, 2.1rem);
+  font-size: clamp(1.25rem, 1.8vw, 1.65rem);
   font-weight: 640;
   letter-spacing: -0.015em;
   color: var(--color-gray-100);
 }
 
 .tx-subtitle {
-  margin-top: 0.22rem;
+  margin-top: 0.18rem;
   max-width: 44rem;
-  font-size: 0.85rem;
+  font-size: 0.75rem;
   color: var(--color-gray-400);
 }
 
 .tx-headline-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.4rem;
   align-items: center;
   justify-content: flex-end;
 }
@@ -1382,7 +1540,7 @@ onMounted(() => {
   border-radius: 999px;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 90%, var(--color-primary-900) 8%);
-  padding: 0.38rem 0.62rem;
+  padding: 0.28rem 0.5rem;
 }
 
 .tx-toolbar-panel {
@@ -1395,19 +1553,14 @@ onMounted(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(
-    120deg,
-    color-mix(in oklch, var(--color-primary-500) 7%, transparent),
-    transparent 38%,
-    color-mix(in oklch, var(--color-primary-400) 10%, transparent)
-  );
-  opacity: 0.5;
+  background: color-mix(in oklch, var(--color-primary-500) 6%, transparent);
+  opacity: 0.35;
 }
 
 .tx-toolbar-main {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.6rem;
   align-items: center;
 }
 
@@ -1417,21 +1570,21 @@ onMounted(() => {
 }
 
 .tx-search-input :deep(input) {
-  font-size: 0.92rem;
+  font-size: 0.84rem;
 }
 
 .tx-toolbar-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  gap: 0.45rem;
   justify-content: flex-end;
 }
 
 .tx-toolbar-secondary {
-  margin-top: 0.85rem;
+  margin-top: 0.62rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.85rem;
+  gap: 0.62rem;
   align-items: center;
 }
 
@@ -1504,15 +1657,15 @@ onMounted(() => {
 .tx-summary-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9.4rem, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 0.9rem;
+  gap: 0.42rem;
+  margin-bottom: 0.68rem;
 }
 
 .tx-summary-item {
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 13%, transparent);
   border-radius: 0.62rem;
   background: color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-700) 10%);
-  padding: 0.5rem 0.6rem;
+  padding: 0.42rem 0.52rem;
 }
 
 .tx-summary-label {
@@ -1533,12 +1686,7 @@ onMounted(() => {
 .tx-table-wrap :deep([data-slot='root']) {
   border-radius: 0.9rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
-  background:
-    linear-gradient(
-      176deg,
-      color-mix(in oklch, var(--color-gray-950) 86%, black),
-      color-mix(in oklch, var(--color-gray-900) 85%, var(--color-primary-900) 10%)
-    );
+  background: color-mix(in oklch, var(--color-gray-900) 88%, var(--color-primary-900) 12%);
 }
 
 .tx-table-wrap :deep([data-slot='thead']) {
@@ -1556,12 +1704,12 @@ onMounted(() => {
 
 .tx-table-wrap :deep([data-slot='td']) {
   border-bottom: 1px solid color-mix(in oklch, var(--color-gray-300) 10%, transparent);
-  padding-block: 0.5rem;
+  padding-block: 0.34rem;
 }
 
 .tx-table-wrap :deep([data-slot='th']),
 .tx-table-wrap :deep([data-slot='td']) {
-  padding-inline: 0.6rem;
+  padding-inline: 0.5rem;
 }
 
 .tx-description-cell {
@@ -1612,6 +1760,92 @@ onMounted(() => {
   margin-top: 0.22rem;
 }
 
+.tx-verify-btn {
+  flex-shrink: 0;
+  color: var(--color-gray-600);
+  transition: color 0.15s ease;
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 0;
+  line-height: 1;
+}
+
+.tx-verify-btn:hover {
+  color: var(--color-primary-300);
+}
+
+.tx-verify-btn--checked {
+  color: var(--color-emerald-400);
+}
+
+.tx-verify-btn--checked:hover {
+  color: var(--color-emerald-300);
+}
+
+.tx-note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--color-gray-500) 30%, transparent);
+  background: color-mix(in oklch, var(--color-gray-800) 40%, transparent);
+  color: var(--color-gray-400);
+  font-size: 0.58rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  padding: 0.14rem 0.32rem;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-note-text {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--color-gray-400);
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-note-cell-btn {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 0.15rem 0.25rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: background 0.15s;
+}
+.tx-note-cell-btn:hover {
+  background: color-mix(in oklch, var(--color-gray-700) 40%, transparent);
+}
+
+.tx-note-placeholder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--color-gray-600);
+  font-size: 0.78rem;
+  transition: color 0.15s;
+}
+.tx-note-cell-btn:hover .tx-note-placeholder {
+  color: var(--color-gray-400);
+}
+
+.tx-note-inline {
+  min-width: 8rem;
+}
+.tx-note-inline-input {
+  width: 100%;
+}
+
 .tx-source-pill {
   display: inline-flex;
   align-items: center;
@@ -1640,7 +1874,7 @@ onMounted(() => {
 }
 
 .tx-context-hint {
-  margin-top: 0.5rem;
+  margin-top: 0.4rem;
   font-size: 0.67rem;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1653,12 +1887,7 @@ onMounted(() => {
   min-width: 12rem;
   border-radius: 0.7rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
-  background:
-    linear-gradient(
-      160deg,
-      color-mix(in oklch, var(--color-gray-950) 90%, black),
-      color-mix(in oklch, var(--color-gray-900) 88%, var(--color-primary-900) 8%)
-    );
+  background: color-mix(in oklch, var(--color-gray-900) 89%, var(--color-primary-900) 11%);
   box-shadow: 0 20px 44px -26px color-mix(in oklch, black 88%, var(--color-primary-900));
   padding: 0.28rem;
 }
@@ -1711,19 +1940,14 @@ onMounted(() => {
   align-self: start;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.5rem;
 }
 
 .tx-rail-panel {
   border-radius: 0.72rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
-  background:
-    linear-gradient(
-      165deg,
-      color-mix(in oklch, var(--color-gray-950) 90%, black),
-      color-mix(in oklch, var(--color-gray-900) 85%, var(--color-primary-800) 7%)
-    );
-  padding: 0.75rem;
+  background: color-mix(in oklch, var(--color-gray-900) 88%, var(--color-primary-900) 12%);
+  padding: 0.65rem;
 }
 
 .tx-rail-panel-review {
@@ -1739,8 +1963,8 @@ onMounted(() => {
 }
 
 .tx-rail-big {
-  margin-top: 0.34rem;
-  font-size: 1.45rem;
+  margin-top: 0.28rem;
+  font-size: 1.3rem;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   font-weight: 680;
@@ -1748,14 +1972,14 @@ onMounted(() => {
 }
 
 .tx-rail-copy {
-  margin-top: 0.38rem;
+  margin-top: 0.3rem;
   font-size: 0.74rem;
   color: var(--color-gray-400);
   line-height: 1.35;
 }
 
 .tx-rail-heading {
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.42rem;
 }
 
 .tx-rail-title {
@@ -1787,7 +2011,7 @@ onMounted(() => {
 
 .tx-rail-divider {
   height: 1px;
-  margin-block: 0.58rem;
+  margin-block: 0.45rem;
   background: color-mix(in oklch, var(--color-gray-300) 18%, transparent);
 }
 

@@ -87,16 +87,17 @@ watch(
 <template>
   <UModal v-model:open="open" title="Impulse Check" class="bp-modal-form" @update:open="value => (!value ? close() : null)">
     <template #body>
-      <div class="space-y-4">
+      <div class="space-y-3">
         <p class="text-sm text-gray-400">
           Quick reality check. No judgment, just your current numbers.
         </p>
 
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <UFormField label="How much does it cost?" required>
             <div ref="amountInputRef" class="impulse-input-wrap">
               <UInput
                 v-model.number="amount"
+                size="sm"
                 type="number"
                 min="0.01"
                 step="0.01"
@@ -112,6 +113,7 @@ watch(
           <UFormField label="Budget category (optional)">
             <USelect
               v-model="selectedCategoryValue"
+              size="sm"
               :items="categoryOptions"
             />
           </UFormField>
@@ -120,6 +122,7 @@ watch(
         <UFormField label="What is it? (optional)">
           <UInput
             v-model="description"
+            size="sm"
             placeholder="e.g. new headphones"
           />
         </UFormField>
@@ -127,6 +130,7 @@ watch(
         <div class="flex justify-end">
           <UButton
             icon="i-heroicons-sparkles"
+            size="sm"
             :loading="checking"
             :disabled="!canCheck"
             @click="check"
@@ -139,7 +143,7 @@ watch(
           <div class="impulse-result-inner">
             <div
               v-if="result && verdictMeta"
-              class="space-y-3 rounded-xl border border-gray-700/70 bg-gray-900/70 p-4"
+              class="space-y-2.5 rounded-xl border border-gray-700/70 bg-gray-900/70 p-3"
               :style="{ borderLeft: `2px solid ${verdictMeta.railClass}` }"
             >
               <div class="flex items-start gap-2">
@@ -162,7 +166,7 @@ watch(
                 </BpMetricChip>
               </div>
 
-              <div v-if="result.details.budgetCategoryName" class="space-y-2">
+              <div v-if="result.details.budgetCategoryName" class="space-y-1.5">
                 <p class="text-sm text-gray-300">
                   {{ result.details.budgetCategoryName }}:
                   <span class="font-semibold text-gray-100">

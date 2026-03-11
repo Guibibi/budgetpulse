@@ -447,13 +447,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--wide space-y-6">
+  <div class="bp-page-shell bp-page-shell--wide space-y-4">
     <div class="flex items-center justify-between gap-3">
-      <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Debt Command Center</h1>
+      <h1 class="text-xl font-semibold text-gray-100">Debt Command Center</h1>
       <UButton
         icon="i-heroicons-arrow-path"
         variant="outline"
         color="neutral"
+        size="sm"
         :loading="overviewLoading"
         @click="loadOverview"
       >
@@ -463,37 +464,37 @@ onBeforeUnmount(() => {
 
     <UAlert v-if="overviewError" color="error" :description="overviewError" />
 
-    <div v-if="overviewLoading" class="space-y-3">
+    <div v-if="overviewLoading" class="space-y-2.5">
       <div class="h-24 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />
       <div class="h-40 rounded-xl bg-gray-100 dark:bg-gray-800 animate-pulse" />
     </div>
 
     <template v-else-if="overview">
-      <div v-if="!hasCards" class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-8 text-center">
-        <UIcon name="i-heroicons-credit-card" class="w-12 h-12 text-gray-300 dark:text-gray-700 mx-auto mb-3" />
-        <p class="text-lg font-semibold text-gray-900 dark:text-white">No credit cards tracked yet</p>
-        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Add a credit card account to start tracking debt.</p>
-        <UButton class="mt-4" to="/settings" icon="i-heroicons-plus">
+      <div v-if="!hasCards" class="bp-surface-panel bp-accent-rail p-4 text-center">
+        <UIcon name="i-heroicons-credit-card" class="mx-auto mb-2 h-10 w-10 text-gray-500" />
+        <p class="text-base font-semibold text-gray-100">No credit cards tracked yet</p>
+        <p class="mt-1 text-sm text-gray-400">Add a credit card account to start tracking debt.</p>
+        <UButton class="mt-3" size="sm" to="/settings" icon="i-heroicons-plus">
           Add credit card
         </UButton>
       </div>
 
       <template v-else>
-        <section class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5">
-          <p class="text-lg font-semibold text-gray-900 dark:text-white">
+        <section class="bp-surface-panel bp-accent-rail p-3">
+          <p class="text-base font-semibold text-gray-100">
             You owe {{ formatMoney(overview.totalDebt) }} across {{ overview.cards.length }} card{{ overview.cards.length === 1 ? '' : 's' }}
           </p>
-          <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+          <p class="mt-1 text-sm text-gray-300">
             Minimum payments: {{ formatMoney(overview.totalMinPayment) }}/mo
             • Interest accruing: {{ formatMoney(overview.monthlyInterestEstimate) }}/mo
           </p>
 
-          <div v-if="overview.totalCreditLimit > 0" class="mt-4">
-            <div class="flex items-center justify-between text-sm mb-1">
-              <span class="text-gray-600 dark:text-gray-300">Total utilization</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ overview.totalUtilization.toFixed(1) }}%</span>
+          <div v-if="overview.totalCreditLimit > 0" class="mt-3">
+            <div class="mb-1 flex items-center justify-between text-sm">
+              <span class="text-gray-400">Total utilization</span>
+              <span class="font-medium text-gray-100">{{ overview.totalUtilization.toFixed(1) }}%</span>
             </div>
-            <div class="h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+            <div class="h-2 overflow-hidden rounded-full bg-gray-800">
               <div
                 class="h-full transition-all duration-500"
                 :class="overview.totalUtilization >= 80 ? 'bg-red-500' : (overview.totalUtilization >= 50 ? 'bg-amber-500' : 'bg-emerald-500')"
@@ -503,17 +504,17 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="grid gap-3 sm:grid-cols-2">
+        <section class="grid gap-2.5 sm:grid-cols-2">
           <article
             v-for="card in overview.cards"
             :key="card.id"
-            class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+            class="bp-soft-card !p-3"
           >
             <button class="w-full text-left" @click="toggleCard(card.id)">
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <p class="font-semibold text-gray-900 dark:text-white">{{ card.name }}</p>
-                  <p class="text-sm text-gray-500 dark:text-gray-400">
+                  <p class="font-semibold text-gray-100">{{ card.name }}</p>
+                  <p class="text-sm text-gray-400">
                     APR {{ card.interestRate.toFixed(2) }}% • Balance {{ formatMoney(card.balance) }}
                   </p>
                 </div>
@@ -524,12 +525,12 @@ onBeforeUnmount(() => {
               </div>
             </button>
 
-            <div v-if="card.creditLimit && card.utilization != null" class="mt-3">
-              <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-1">
+            <div v-if="card.creditLimit && card.utilization != null" class="mt-2.5">
+              <div class="mb-1 flex justify-between text-xs text-gray-500">
                 <span>Utilization</span>
                 <span>{{ card.utilization.toFixed(1) }}%</span>
               </div>
-              <div class="h-1.5 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+              <div class="h-1.5 overflow-hidden rounded bg-gray-800">
                 <div
                   class="h-full bg-amber-500"
                   :style="{ width: `${Math.min(100, card.utilization)}%` }"
@@ -537,23 +538,23 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="expandedCardIds.includes(card.id)" class="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
-              <p>Monthly interest: <span class="font-medium text-gray-900 dark:text-white">{{ formatMoney(card.monthlyInterest, 2) }}</span></p>
-              <p>Minimum payment: <span class="font-medium text-gray-900 dark:text-white">{{ formatMoney(card.minimumPayment, 2) }}</span></p>
-              <p v-if="card.creditLimit != null">Credit limit: <span class="font-medium text-gray-900 dark:text-white">{{ formatMoney(card.creditLimit) }}</span></p>
+            <div v-if="expandedCardIds.includes(card.id)" class="mt-2.5 space-y-1 text-sm text-gray-300">
+              <p>Monthly interest: <span class="font-medium text-gray-100">{{ formatMoney(card.monthlyInterest, 2) }}</span></p>
+              <p>Minimum payment: <span class="font-medium text-gray-100">{{ formatMoney(card.minimumPayment, 2) }}</span></p>
+              <p v-if="card.creditLimit != null">Credit limit: <span class="font-medium text-gray-100">{{ formatMoney(card.creditLimit) }}</span></p>
             </div>
           </article>
         </section>
 
         <DebtInterestTicker :daily-interest="dailyInterestTotal" />
 
-        <section class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 space-y-4">
+        <section class="bp-surface-panel bp-accent-rail p-3 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Payoff Simulator</h2>
+            <h2 class="text-base font-semibold text-gray-100">Payoff Simulator</h2>
             <div class="flex flex-wrap items-center gap-2">
               <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-1">
                 <button
-                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
                   :class="strategy === 'avalanche'
                     ? 'bg-primary-500 text-white'
                     : 'text-gray-600 dark:text-gray-300'"
@@ -562,7 +563,7 @@ onBeforeUnmount(() => {
                   Avalanche
                 </button>
                 <button
-                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
                   :class="strategy === 'snowball'
                     ? 'bg-primary-500 text-white'
                     : 'text-gray-600 dark:text-gray-300'"
@@ -574,7 +575,7 @@ onBeforeUnmount(() => {
 
               <div class="inline-flex rounded-lg border border-gray-200 dark:border-gray-700 p-1">
                 <button
-                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
                   :class="simulatorMode === 'payment'
                     ? 'bg-amber-600 text-white'
                     : 'text-gray-600 dark:text-gray-300'"
@@ -583,7 +584,7 @@ onBeforeUnmount(() => {
                   Payment
                 </button>
                 <button
-                  class="px-3 py-1.5 text-sm rounded-md transition-colors"
+                  class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
                   :class="simulatorMode === 'targetDate'
                     ? 'bg-amber-600 text-white'
                     : 'text-gray-600 dark:text-gray-300'"
@@ -596,9 +597,9 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="simulatorMode === 'payment'" class="space-y-2">
-            <div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-300 mb-2">
+            <div class="mb-2 flex items-center justify-between text-sm text-gray-300">
               <span>Monthly payment</span>
-              <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(monthlyPayment) }}</span>
+              <span class="font-semibold text-gray-100">{{ formatMoney(monthlyPayment) }}</span>
             </div>
             <div class="mt-2 flex items-center gap-2">
               <UInput
@@ -606,6 +607,7 @@ onBeforeUnmount(() => {
                 type="number"
                 :min="minimumPayment"
                 step="10"
+                size="sm"
                 class="max-w-36"
               />
               <p class="text-xs text-gray-500 dark:text-gray-400">
@@ -621,7 +623,8 @@ onBeforeUnmount(() => {
                   color="neutral"
                   variant="outline"
                   icon="i-heroicons-calendar-days"
-                  class="min-w-44 justify-start"
+                  size="sm"
+                  class="min-w-40 justify-start"
                 >
                   {{ formatMonthLabel(targetMonth) }}
                 </UButton>
@@ -675,20 +678,20 @@ onBeforeUnmount(() => {
           <UAlert v-if="plannerError" color="warning" :description="plannerError" />
           <UAlert v-if="simulatorError" color="error" :description="simulatorError" />
 
-          <div v-if="selectedSimulation" class="grid gap-3 sm:grid-cols-3">
-            <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+          <div v-if="selectedSimulation" class="grid gap-2 sm:grid-cols-3">
+            <div class="rounded-md border border-gray-700/80 p-2.5">
               <p class="text-xs text-gray-500 dark:text-gray-400">Debt-free by</p>
-              <p class="text-base font-semibold text-gray-900 dark:text-white">
+              <p class="text-base font-semibold text-gray-100">
                 {{ formatMonthLabel(selectedSimulation.payoffDate) }} ({{ selectedSimulation.totalMonths }} months)
               </p>
             </div>
-            <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+            <div class="rounded-md border border-gray-700/80 p-2.5">
               <p class="text-xs text-gray-500 dark:text-gray-400">Total interest paid</p>
-              <p class="text-base font-semibold text-gray-900 dark:text-white">{{ formatMoney(selectedSimulation.totalInterestPaid) }}</p>
+              <p class="text-base font-semibold text-gray-100">{{ formatMoney(selectedSimulation.totalInterestPaid) }}</p>
             </div>
-            <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+            <div class="rounded-md border border-gray-700/80 p-2.5">
               <p class="text-xs text-gray-500 dark:text-gray-400">Total paid</p>
-              <p class="text-base font-semibold text-gray-900 dark:text-white">{{ formatMoney(selectedSimulation.totalPaid) }}</p>
+              <p class="text-base font-semibold text-gray-100">{{ formatMoney(selectedSimulation.totalPaid) }}</p>
             </div>
           </div>
 
@@ -707,7 +710,7 @@ onBeforeUnmount(() => {
             </ul>
           </div>
 
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+          <div class="rounded-md border border-gray-700/80 p-2.5">
             <div class="h-60">
               <DebtTimelineChart v-if="chartData" :data="chartData" :options="chartOptions" />
               <div v-else class="h-full flex items-center justify-center text-sm text-gray-500 dark:text-gray-400">

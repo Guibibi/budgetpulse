@@ -148,28 +148,28 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-3">
     <div class="flex items-start justify-between gap-3">
       <div>
-        <h3 class="text-lg font-semibold">Monthly Budget Setup</h3>
-        <p class="text-sm text-gray-500">
+        <h3 class="text-base font-semibold text-gray-100">Monthly Budget Setup</h3>
+        <p class="text-sm text-gray-400">
           Set a monthly amount for each category and mark essentials.
         </p>
       </div>
       <div class="text-right">
-        <p class="text-xs text-gray-500">Total budgeted</p>
-        <p class="text-lg font-semibold">{{ formatMoney(totalBudgeted) }}</p>
+        <p class="text-xs uppercase tracking-[0.1em] text-gray-500">Total budgeted</p>
+        <p class="text-base font-semibold text-gray-100">{{ formatMoney(totalBudgeted) }}</p>
       </div>
     </div>
 
     <UAlert v-if="errorMessage" color="error" :description="errorMessage" />
 
-    <div v-if="loading" class="space-y-2">
-      <div v-for="n in 4" :key="n" class="h-16 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
-    </div>
+      <div v-if="loading" class="space-y-2">
+        <div v-for="n in 4" :key="n" class="h-16 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+      </div>
 
     <template v-else>
-      <div class="flex items-center justify-between">
+      <div class="flex items-center justify-between gap-2">
         <p class="text-xs text-gray-500">Suggestions are based on your recent spending history.</p>
         <div class="flex gap-2">
           <UButton
@@ -191,15 +191,15 @@ onMounted(() => {
 
       <div
         v-if="rows.length > 0"
-        class="border border-gray-200 dark:border-gray-800 rounded-lg divide-y divide-gray-100 dark:divide-gray-800"
+        class="rounded-lg border border-gray-800 divide-y divide-gray-800/80"
       >
         <div
           v-for="row in rows"
           :key="row.id"
-          class="p-3 grid grid-cols-1 md:grid-cols-[1.6fr_1fr_auto] gap-3 items-center"
+          class="grid grid-cols-1 items-center gap-2 p-2 md:grid-cols-[1.6fr_1fr_auto]"
         >
           <div class="min-w-0">
-            <p class="font-medium truncate">
+            <p class="truncate text-sm font-medium text-gray-100">
               <span v-if="row.icon" class="mr-1">{{ row.icon }}</span>{{ row.name }}
             </p>
             <p v-if="row.suggestion" class="text-xs text-gray-500">
@@ -210,13 +210,14 @@ onMounted(() => {
 
           <UInput
             :model-value="row.budgetAmount"
+            size="sm"
             type="number"
             step="5"
             min="0"
             @update:model-value="(value) => { editedBudgets[row.id] = Number(value ?? 0); markManual(row.id) }"
           />
 
-          <label class="inline-flex items-center gap-2 text-sm">
+          <label class="inline-flex items-center gap-2 text-xs text-gray-300">
             <input
               :checked="row.isEssential"
               type="checkbox"
@@ -231,7 +232,7 @@ onMounted(() => {
       <p v-else class="text-sm text-gray-500">No categories yet. Create categories in Settings first.</p>
 
       <div class="flex justify-end">
-        <UButton :loading="saving" @click="saveAll">
+        <UButton size="sm" :loading="saving" @click="saveAll">
           Save Budgets
         </UButton>
       </div>

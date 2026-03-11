@@ -7,7 +7,7 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <component :is="as" class="bp-surface-panel bp-accent-rail p-4 sm:p-5">
+  <component :is="as" class="bp-surface-panel bp-accent-rail p-2.5 sm:p-3">
     <slot />
   </component>
 </template>

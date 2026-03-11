@@ -30,7 +30,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const body = await readBody(event)
-  const { amount, description, date, categoryId, isRecurring, isPending } = body ?? {}
+  const { amount, description, date, categoryId, isRecurring, isPending, note, isVerified } = body ?? {}
 
   const updates: Partial<typeof transactions.$inferInsert> = {}
 
@@ -77,6 +77,14 @@ export default defineEventHandler(async (event) => {
 
   if (isPending !== undefined) {
     updates.isPending = isPending
+  }
+
+  if (note !== undefined) {
+    updates.note = typeof note === 'string' ? note.trim() || null : null
+  }
+
+  if (isVerified !== undefined) {
+    updates.isVerified = Boolean(isVerified)
   }
 
   const [updated] = await db.update(transactions).set(updates).where(eq(transactions.id, id)).returning()

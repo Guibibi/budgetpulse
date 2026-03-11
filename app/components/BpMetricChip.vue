@@ -10,7 +10,7 @@ withDefaults(defineProps<{
 </script>
 
 <template>
-  <div class="bp-metric-chip" :class="{ '!py-2': compact }">
+  <div class="bp-metric-chip" :class="{ '!py-1': compact }">
     <p class="bp-metric-label">{{ label }}</p>
     <p class="bp-metric-value" :class="valueClass">
       <slot />

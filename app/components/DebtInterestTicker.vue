@@ -75,12 +75,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/20 p-4">
-    <p class="text-sm font-medium text-amber-900 dark:text-amber-100">
+  <div class="rounded-lg border border-amber-800/70 bg-amber-950/20 p-3">
+    <p class="text-sm font-medium text-amber-100">
       Interest accumulating:
-      <span class="font-mono text-lg tabular-nums">{{ formatCurrency(accumulatedInterest, 4) }}</span>
+      <span class="font-mono text-base tabular-nums">{{ formatCurrency(accumulatedInterest, 4) }}</span>
     </p>
-    <p class="mt-1 text-sm text-amber-800/90 dark:text-amber-200/90">
+    <p class="mt-0.5 text-xs text-amber-200/90">
       {{ formatRate(hourlyRate) }}/hour • {{ formatRate(dailyInterest) }}/day • {{ formatRate(monthlyRate) }}/month
     </p>
   </div>

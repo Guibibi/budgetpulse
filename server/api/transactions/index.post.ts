@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
   const { user: sessionUser } = await requireUserSession(event)
 
   const body = await readBody(event)
-  const { accountId, amount, description, date, categoryId, isRecurring, isPending } = body ?? {}
+  const { accountId, amount, description, date, categoryId, isRecurring, isPending, note } = body ?? {}
 
   if (!accountId || typeof accountId !== 'string') {
     throw createError({ statusCode: 400, statusMessage: 'accountId is required' })
@@ -66,6 +66,7 @@ export default defineEventHandler(async (event) => {
       amount: amountCents,
       description: description.trim(),
       date: date.trim(),
+      note: typeof note === 'string' ? note.trim() || null : null,
       isRecurring: isRecurring ?? false,
       isPending: isPending ?? false,
       createdAt: now,

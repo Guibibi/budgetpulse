@@ -101,6 +101,8 @@ export const transactions = sqliteTable('transactions', {
   date: text('date').notNull(), // ISO date string
   isRecurring: integer('is_recurring', { mode: 'boolean' }).notNull().default(false),
   recurringId: text('recurring_id'),
+  note: text('note'),
+  isVerified: integer('is_verified', { mode: 'boolean' }).notNull().default(false),
   simplefinId: text('simplefin_id'), // for dedup
   isPending: integer('is_pending', { mode: 'boolean' }).notNull().default(false),
   assignedTo: text('assigned_to').references(() => users.id),

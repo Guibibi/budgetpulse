@@ -1,13 +1,14 @@
 <template>
-  <form class="space-y-5" @submit.prevent="handleSubmit">
+  <form class="space-y-3" @submit.prevent="handleSubmit">
     <UFormField label="Description" required>
-      <UInput v-model="form.description" placeholder="e.g. Grocery store or paycheck" />
+      <UInput v-model="form.description" size="sm" placeholder="e.g. Grocery store or paycheck" />
     </UFormField>
 
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <UFormField label="Amount" required>
         <UInput
           v-model.number="form.amount"
+          size="sm"
           type="number"
           step="0.01"
           placeholder="e.g. -45.00 for spending, 1200.00 for income"
@@ -21,6 +22,7 @@
             color="neutral"
             variant="outline"
             icon="i-heroicons-calendar-days"
+            size="sm"
             class="w-full min-w-44 justify-start"
           >
             {{ formatDateLabel(form.date) }}
@@ -37,10 +39,11 @@
       </UFormField>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
       <UFormField label="Account" required>
         <USelect
           v-model="form.accountId"
+          size="sm"
           :items="accountOptions"
           placeholder="Choose an account"
         />
@@ -49,17 +52,22 @@
       <UFormField label="Category">
         <USelect
           v-model="form.categoryId"
+          size="sm"
           :items="categoryOptions"
           placeholder="Leave uncategorized"
         />
       </UFormField>
     </div>
 
+    <UFormField label="Note">
+      <UInput v-model="form.note" size="sm" placeholder="What was this for?" />
+    </UFormField>
+
     <p v-if="validationError" class="text-red-500 text-sm">{{ validationError }}</p>
 
-    <div class="flex justify-end gap-2 pt-2">
-      <UButton type="button" variant="outline" @click="$emit('cancel')">Cancel</UButton>
-      <UButton type="submit">{{ submitLabel }}</UButton>
+    <div class="flex justify-end gap-2 pt-1">
+      <UButton type="button" size="sm" variant="outline" @click="$emit('cancel')">Cancel</UButton>
+      <UButton type="submit" size="sm">{{ submitLabel }}</UButton>
     </div>
   </form>
 </template>
@@ -86,6 +94,7 @@ interface TransactionFormData {
   date: string
   accountId: string
   categoryId: string
+  note: string
 }
 
 interface TransactionSubmitData {
@@ -94,6 +103,7 @@ interface TransactionSubmitData {
   date: string
   accountId: string
   categoryId: string | null
+  note: string | null
 }
 
 const NO_CATEGORY_VALUE = '__no_category__'
@@ -125,6 +135,7 @@ const form = ref<TransactionFormData>({
   date: props.initial.date ?? today,
   accountId: props.initial.accountId ?? NO_ACCOUNT_VALUE,
   categoryId: props.initial.categoryId ?? NO_CATEGORY_VALUE,
+  note: props.initial.note ?? '',
 })
 
 const validationError = ref('')
@@ -190,6 +201,7 @@ function handleSubmit() {
     date: form.value.date,
     accountId: form.value.accountId,
     categoryId: form.value.categoryId === NO_CATEGORY_VALUE ? null : form.value.categoryId,
+    note: form.value.note.trim() || null,
   })
 }
 </script>

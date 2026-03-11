@@ -80,13 +80,13 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="max-w-2xl mx-auto p-6">
-    <UCard>
+  <div class="bp-page-shell bp-page-shell--compact space-y-4">
+    <UCard class="bp-surface-panel bp-accent-rail">
       <template #header>
-        <h1 class="text-xl font-semibold">Join Household</h1>
+        <h1 class="text-lg font-semibold text-gray-100">Join Household</h1>
       </template>
 
-      <div v-if="loading" class="py-6 text-center text-gray-500">
+      <div v-if="loading" class="py-4 text-center text-sm text-gray-400">
         Checking invitation details...
       </div>
 
@@ -94,8 +94,8 @@ onMounted(async () => {
         <UAlert color="error" :description="errorMessage" />
       </div>
 
-      <div v-else-if="invitation" class="space-y-4">
-        <p class="text-sm text-gray-700 dark:text-gray-300">
+      <div v-else-if="invitation" class="space-y-2.5">
+        <p class="text-sm text-gray-200">
           <strong>{{ invitation.invitedByName }}</strong> invited you to join
           <strong>{{ invitation.householdName }}</strong>.
         </p>
@@ -112,6 +112,7 @@ onMounted(async () => {
 
         <div class="flex justify-end">
           <UButton
+            size="sm"
             :disabled="!invitation.canAccept || invitation.status !== 'pending'"
             :loading="accepting"
             @click="acceptInvitation"

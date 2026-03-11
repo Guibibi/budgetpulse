@@ -72,114 +72,114 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--wide space-y-6">
-    <div class="flex items-center justify-between">
+  <div class="bp-page-shell bp-page-shell--wide space-y-4">
+    <div class="flex items-center justify-between gap-2">
       <div>
-        <h1 class="text-2xl font-bold">Household</h1>
-        <p class="text-sm text-gray-500">{{ household?.name ?? 'Household overview' }}</p>
+        <h1 class="text-xl font-semibold text-gray-100">Household</h1>
+        <p class="text-xs uppercase tracking-[0.1em] text-gray-500">{{ household?.name ?? 'Household overview' }}</p>
       </div>
-      <UButton icon="i-heroicons-arrow-path" variant="outline" @click="refresh">Refresh</UButton>
+      <UButton size="sm" icon="i-heroicons-arrow-path" variant="outline" @click="refresh">Refresh</UButton>
     </div>
 
-    <UCard v-if="pending">
-      <p class="text-sm text-gray-500">Loading household overview...</p>
-    </UCard>
+    <BpPanelSection v-if="pending">
+      <p class="text-sm text-gray-400">Loading household overview...</p>
+    </BpPanelSection>
 
-    <UCard v-else-if="!hasPartner">
+    <BpPanelSection v-else-if="!hasPartner">
       <div class="space-y-2">
-        <h2 class="text-lg font-semibold">No partner linked yet</h2>
-        <p class="text-sm text-gray-500">
+        <h2 class="text-base font-semibold text-gray-100">No partner linked yet</h2>
+        <p class="text-sm text-gray-400">
           Invite your partner from Settings to share accounts, split expenses, and see a combined Pulse.
         </p>
-        <NuxtLink to="/settings" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+        <NuxtLink to="/settings" class="text-sm text-primary-300 hover:underline">
           Open Household Settings →
         </NuxtLink>
       </div>
-    </UCard>
+    </BpPanelSection>
 
     <template v-else-if="summary">
-      <UCard>
-        <h2 class="text-lg font-semibold mb-2">Combined Pulse</h2>
-        <p class="text-3xl font-bold">{{ formatMoney(summary.combinedPulse) }}</p>
-        <p class="text-sm text-gray-500 mt-1">Together, this is what you can safely spend right now.</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+      <BpPanelSection>
+        <h2 class="text-base font-semibold text-gray-100">Combined Pulse</h2>
+        <p class="mt-1 text-xl font-semibold text-gray-100">{{ formatMoney(summary.combinedPulse) }}</p>
+        <p class="mt-1 text-sm text-gray-400">Together, this is what you can safely spend right now.</p>
+        <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div
             v-for="member in summary.members"
             :key="member.id"
-            class="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+            class="rounded-md border border-gray-700/80 px-2.5 py-1.5"
           >
-            <p class="text-sm text-gray-500">{{ member.name }}</p>
-            <p class="text-lg font-semibold">{{ formatMoney(member.personalPulse) }}</p>
+            <p class="text-xs uppercase tracking-[0.08em] text-gray-500">{{ member.name }}</p>
+            <p class="text-base font-semibold text-gray-100">{{ formatMoney(member.personalPulse) }}</p>
           </div>
         </div>
-      </UCard>
+      </BpPanelSection>
 
-      <UCard>
-        <h2 class="text-lg font-semibold mb-3">Shared Expenses This Month</h2>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">
+      <BpPanelSection>
+        <h2 class="mb-2 text-base font-semibold text-gray-100">Shared Expenses This Month</h2>
+        <p class="mb-2 text-sm text-gray-300">
           Total: <strong>{{ formatMoney(summary.sharedExpensesThisMonth.total) }}</strong>
         </p>
-        <div class="space-y-2">
+        <div class="space-y-1.5">
           <div
             v-for="member in summary.sharedExpensesThisMonth.byMember"
             :key="member.userId"
-            class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+            class="flex items-center justify-between rounded-md border border-gray-700/80 px-2.5 py-1.5"
           >
-            <span class="text-sm">{{ member.name }}</span>
-            <span class="font-medium">{{ formatMoney(member.amount) }}</span>
+            <span class="text-sm text-gray-200">{{ member.name }}</span>
+            <span class="text-sm font-medium text-gray-100">{{ formatMoney(member.amount) }}</span>
           </div>
         </div>
-        <p class="text-xs text-gray-500 mt-3">{{ differenceText }}</p>
-      </UCard>
+        <p class="mt-2 text-xs text-gray-500">{{ differenceText }}</p>
+      </BpPanelSection>
 
-      <UCard>
-        <h2 class="text-lg font-semibold mb-3">Shared Budget Status</h2>
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+      <BpPanelSection>
+        <h2 class="mb-2 text-base font-semibold text-gray-100">Shared Budget Status</h2>
+        <p class="text-sm text-gray-300">
           {{ formatMoney(summary.sharedBudgetStatus.totalSpent) }}
           of
           {{ formatMoney(summary.sharedBudgetStatus.totalBudgeted) }}
           used ({{ Math.round(summary.sharedBudgetStatus.percentUsed) }}%).
         </p>
-      </UCard>
+      </BpPanelSection>
 
-      <UCard>
-        <h2 class="text-lg font-semibold mb-3">Shared Accounts</h2>
-        <div v-if="summary.sharedAccounts.length === 0" class="text-sm text-gray-500 space-y-2">
+      <BpPanelSection>
+        <h2 class="mb-2 text-base font-semibold text-gray-100">Shared Accounts</h2>
+        <div v-if="summary.sharedAccounts.length === 0" class="space-y-2 text-sm text-gray-500">
           <p>No shared accounts yet.</p>
-          <NuxtLink to="/settings" class="text-primary-600 dark:text-primary-400 hover:underline">
+          <NuxtLink to="/settings" class="text-primary-300 hover:underline">
             Share accounts from Settings →
           </NuxtLink>
         </div>
-        <div v-else class="space-y-2">
+        <div v-else class="space-y-1.5">
           <div
             v-for="account in summary.sharedAccounts"
             :key="account.id"
-            class="flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-2"
+            class="flex items-center justify-between rounded-md border border-gray-700/80 px-2.5 py-1.5"
           >
             <div>
-              <p class="text-sm font-medium">{{ account.name }}</p>
+              <p class="text-sm font-medium text-gray-100">{{ account.name }}</p>
               <p class="text-xs text-gray-500">
                 {{ account.ownerName ?? 'Unknown owner' }} · {{ account.visibility === 'balance_only' ? 'Balance only' : 'Shared' }}
               </p>
             </div>
-            <p class="font-medium">{{ formatMoney(account.balance) }}</p>
+            <p class="text-sm font-medium text-gray-100">{{ formatMoney(account.balance) }}</p>
           </div>
         </div>
-      </UCard>
+      </BpPanelSection>
 
-      <UCard>
-        <h2 class="text-lg font-semibold mb-3">Shared Savings Goals</h2>
+      <BpPanelSection>
+        <h2 class="mb-2 text-base font-semibold text-gray-100">Shared Savings Goals</h2>
         <div v-if="summary.sharedSavingsGoals.length === 0" class="text-sm text-gray-500">
           No shared savings goals yet.
         </div>
-        <div v-else class="space-y-3">
+        <div v-else class="space-y-2">
           <div
             v-for="bucket in summary.sharedSavingsGoals"
             :key="bucket.id"
-            class="rounded-lg border border-gray-200 dark:border-gray-700 px-3 py-3"
+            class="rounded-md border border-gray-700/80 px-2.5 py-2"
           >
             <div class="flex items-center justify-between gap-3">
-              <p class="text-sm font-medium truncate">
+              <p class="text-sm font-medium text-gray-100 truncate">
                 <span v-if="bucket.icon" class="mr-1">{{ bucket.icon }}</span>
                 {{ bucket.name }}
               </p>
@@ -193,7 +193,7 @@ onMounted(async () => {
             </p>
           </div>
         </div>
-      </UCard>
+      </BpPanelSection>
     </template>
   </div>
 </template>

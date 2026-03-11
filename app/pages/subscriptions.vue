@@ -659,10 +659,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--wide space-y-6">
-    <section class="flex flex-wrap items-end justify-between gap-4">
+  <div class="bp-page-shell bp-page-shell--wide space-y-4">
+    <section class="flex flex-wrap items-end justify-between gap-3">
       <div class="space-y-1.5">
-        <h1 class="text-2xl font-semibold tracking-tight text-gray-100">Subscriptions</h1>
+        <h1 class="text-xl font-semibold tracking-tight text-gray-100">Subscriptions</h1>
         <p class="text-sm text-gray-400">
           Keep recurring charges visible and easy to manage in one place.
         </p>
@@ -673,19 +673,20 @@ onBeforeUnmount(() => {
           icon="i-heroicons-arrow-path"
           variant="outline"
           color="neutral"
+          size="sm"
           :loading="loading"
           @click="loadSubscriptions"
         >
           Refresh
         </UButton>
-        <UButton icon="i-heroicons-plus" @click="openCreateModal">
+        <UButton icon="i-heroicons-plus" size="sm" @click="openCreateModal">
           Add Subscription
         </UButton>
       </div>
     </section>
 
     <BpPanelSection>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         <BpMetricChip label="Monthly Spend" value-class="text-gray-100">
           {{ formatMoney(totalMonthly) }}
         </BpMetricChip>
@@ -704,12 +705,12 @@ onBeforeUnmount(() => {
     <section
       v-if="unconfirmedLoading || unconfirmedError || unconfirmedPatterns.length > 0"
       ref="recurringReviewSectionRef"
-      class="bp-surface-panel bp-accent-rail p-4 sm:p-5"
+      class="bp-surface-panel bp-accent-rail p-3"
       :class="{ 'bp-review-highlight': recurringReviewHighlight }"
     >
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-lg font-semibold text-gray-100">Unconfirmed Recurring Patterns</h2>
+          <h2 class="text-base font-semibold text-gray-100">Unconfirmed Recurring Patterns</h2>
           <p class="text-xs text-gray-500">Potential repeats from recent transactions that still need your call.</p>
         </div>
         <UBadge color="warning" variant="soft">{{ unconfirmedPatterns.length }}</UBadge>
@@ -725,7 +726,7 @@ onBeforeUnmount(() => {
         <article
           v-for="pattern in unconfirmedPatterns"
           :key="unconfirmedPatternKey(pattern)"
-          class="rounded-lg border border-gray-700 bg-gray-900/50 p-3"
+          class="rounded-md border border-gray-700/80 bg-gray-900/50 p-2.5"
         >
           <div class="flex items-start justify-between gap-3">
             <div>
@@ -769,20 +770,21 @@ onBeforeUnmount(() => {
     <template v-else>
       <div
         v-if="!hasSubscriptions"
-        class="bp-surface-panel bp-accent-rail rounded-xl border border-dashed border-gray-700 p-10 text-center"
+        class="bp-surface-panel bp-accent-rail rounded-xl border border-dashed border-gray-700 p-4 text-center"
       >
-        <UIcon name="i-heroicons-arrow-path-rounded-square" class="mx-auto h-12 w-12 text-primary-500/70" />
-        <h2 class="mt-3 text-lg font-semibold text-gray-100">Track your recurring charges</h2>
+        <UIcon name="i-heroicons-arrow-path-rounded-square" class="mx-auto h-10 w-10 text-primary-500/70" />
+        <h2 class="mt-2 text-base font-semibold text-gray-100">Track your recurring charges</h2>
         <p class="mt-1 text-sm text-gray-400">
           Add subscriptions manually or scan synced transactions to detect them automatically.
         </p>
-        <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
-          <UButton icon="i-heroicons-plus" @click="openCreateModal">Add Subscription</UButton>
+        <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <UButton icon="i-heroicons-plus" size="sm" @click="openCreateModal">Add Subscription</UButton>
           <UButton
             v-if="hasSyncConnection"
             variant="outline"
             color="neutral"
             icon="i-heroicons-magnifying-glass"
+            size="sm"
             :loading="scanning"
             @click="scanForSuggestions"
           >
@@ -792,16 +794,16 @@ onBeforeUnmount(() => {
       </div>
 
       <BpPanelSection v-else>
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-lg font-semibold text-gray-100">Active Subscriptions</h2>
+        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base font-semibold text-gray-100">Active Subscriptions</h2>
           <p class="text-xs uppercase tracking-[0.12em] text-gray-500">Select cards to preview savings</p>
         </div>
 
-        <div v-if="activeSubscriptions.length === 0" class="rounded-xl border border-gray-700 bg-gray-900/60 p-4 text-sm text-gray-400">
+        <div v-if="activeSubscriptions.length === 0" class="rounded-xl border border-gray-700 bg-gray-900/60 p-3 text-sm text-gray-400">
           No active subscriptions.
         </div>
 
-        <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div v-else class="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
           <div v-for="subscription in activeSubscriptions" :key="subscription.id" class="relative">
             <div class="absolute left-3 top-3 z-10 rounded-md bg-[#2a221d]/90 px-1">
               <UCheckbox
@@ -829,18 +831,18 @@ onBeforeUnmount(() => {
           type="button"
           @click="attentionExpanded = !attentionExpanded"
         >
-          <h2 class="text-lg font-semibold text-gray-100">Needs your attention</h2>
+          <h2 class="text-base font-semibold text-gray-100">Needs your attention</h2>
           <div class="flex items-center gap-2">
             <UBadge color="warning" variant="soft">{{ attentionCount }}</UBadge>
             <UIcon :name="attentionExpanded ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-5 h-5 text-gray-500" />
           </div>
         </button>
 
-        <div v-if="attentionExpanded" class="mt-4 space-y-3">
+        <div v-if="attentionExpanded" class="mt-3 space-y-2.5">
           <p v-if="attentionSubscriptions.length === 0" class="text-sm text-gray-400">
             No subscriptions need attention right now.
           </p>
-          <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div v-else class="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
             <SubscriptionCard
               v-for="subscription in attentionSubscriptions"
               :key="subscription.id"
@@ -859,14 +861,14 @@ onBeforeUnmount(() => {
           type="button"
           @click="cancelledExpanded = !cancelledExpanded"
         >
-          <h2 class="text-lg font-semibold text-gray-100">Cancelled</h2>
+          <h2 class="text-base font-semibold text-gray-100">Cancelled</h2>
           <div class="flex items-center gap-2">
             <UBadge color="neutral" variant="soft">{{ cancelledSubscriptions.length }}</UBadge>
             <UIcon :name="cancelledExpanded ? 'i-heroicons-chevron-up' : 'i-heroicons-chevron-down'" class="w-5 h-5 text-gray-500" />
           </div>
         </button>
 
-        <div v-if="cancelledExpanded" class="mt-4 space-y-3">
+        <div v-if="cancelledExpanded" class="mt-3 space-y-2.5">
           <p class="text-xs text-gray-500">
             We'll watch for any new charges after your next sync.
           </p>
@@ -875,7 +877,7 @@ onBeforeUnmount(() => {
             No cancelled subscriptions yet.
           </p>
 
-          <div v-else class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div v-else class="grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
             <SubscriptionCard
               v-for="subscription in cancelledSubscriptions"
               :key="subscription.id"
@@ -894,7 +896,7 @@ onBeforeUnmount(() => {
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-semibold text-gray-100">Auto-detection</h2>
+            <h2 class="text-base font-semibold text-gray-100">Auto-detection</h2>
             <p class="text-xs text-gray-500">Scan synced transactions to find likely recurring charges.</p>
           </div>
 
@@ -915,11 +917,11 @@ onBeforeUnmount(() => {
           No suggestions yet. Sync your accounts, then run a scan.
         </p>
 
-        <div v-if="visibleSuggestions.length > 0" class="mt-4 grid gap-3 md:grid-cols-2">
+        <div v-if="visibleSuggestions.length > 0" class="mt-3 grid gap-2.5 md:grid-cols-2">
           <article
             v-for="suggestion in visibleSuggestions"
             :key="suggestionKey(suggestion)"
-            class="rounded-lg border border-gray-700 bg-gray-900/50 p-3"
+            class="rounded-md border border-gray-700/80 bg-gray-900/50 p-2.5"
           >
             <div class="flex items-start justify-between gap-3">
               <div>
@@ -956,7 +958,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="hasWhatIfSelection"
-      class="bp-accent-notice sticky bottom-4 rounded-xl p-4 shadow-lg"
+      class="bp-accent-notice sticky bottom-4 rounded-xl p-2.5 shadow-lg"
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="text-sm text-amber-100">
@@ -965,9 +967,9 @@ onBeforeUnmount(() => {
           ({{ formatMoney(selectedCancelAnnual) }}/yr)
         </p>
 
-        <div class="flex items-center gap-2">
-          <UButton variant="outline" color="neutral" size="sm" @click="clearSelection">
-            Clear
+          <div class="flex items-center gap-2">
+            <UButton variant="outline" color="neutral" size="sm" @click="clearSelection">
+              Clear
           </UButton>
           <UButton size="sm" :loading="cancellingSelected" @click="confirmSelectedCancellation">
             Mark as cancelled
@@ -978,42 +980,42 @@ onBeforeUnmount(() => {
 
     <UModal v-model:open="createOpen" title="Add Subscription" class="bp-modal-form">
       <template #body>
-        <form class="space-y-4" @submit.prevent="createSubscription">
+        <form class="space-y-3" @submit.prevent="createSubscription">
           <UFormField label="Name" required>
-            <UInput v-model="createForm.name" placeholder="e.g. Netflix or Spotify" />
+            <UInput v-model="createForm.name" size="sm" placeholder="e.g. Netflix or Spotify" />
           </UFormField>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Amount" required>
-              <UInput v-model.number="createForm.amount" type="number" step="0.01" min="0.01" />
+              <UInput v-model.number="createForm.amount" size="sm" type="number" step="0.01" min="0.01" />
             </UFormField>
             <UFormField label="Frequency" required>
-              <USelect v-model="createForm.frequency" :items="frequencyOptions" />
+              <USelect v-model="createForm.frequency" size="sm" :items="frequencyOptions" />
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-1 gap-4">
+          <div class="grid grid-cols-1 gap-3">
             <UFormField label="Account">
-              <USelect v-model="createForm.accountId" :items="accountOptions" />
+              <USelect v-model="createForm.accountId" size="sm" :items="accountOptions" />
             </UFormField>
             <UFormField label="Category">
-              <USelect v-model="createForm.categoryId" :items="categoryOptions" />
+              <USelect v-model="createForm.categoryId" size="sm" :items="categoryOptions" />
             </UFormField>
           </div>
 
           <UFormField label="Next Billing Date">
-            <UInput v-model="createForm.nextBilling" type="date" />
+            <UInput v-model="createForm.nextBilling" size="sm" type="date" />
           </UFormField>
 
           <UFormField label="Notes">
-            <UTextarea v-model="createForm.notes" :rows="3" placeholder="Optional: plan, renewal details, or cancellation notes" />
+            <UTextarea v-model="createForm.notes" :rows="2" placeholder="Optional: plan, renewal details, or cancellation notes" />
           </UFormField>
 
           <p v-if="createError" class="text-sm text-red-500">{{ createError }}</p>
 
-          <div class="flex justify-end gap-2 pt-2">
-            <UButton type="button" variant="outline" color="neutral" @click="createOpen = false">Cancel</UButton>
-            <UButton type="submit" :loading="creating">Add Subscription</UButton>
+          <div class="flex justify-end gap-2 pt-1">
+            <UButton type="button" size="sm" variant="outline" color="neutral" @click="createOpen = false">Cancel</UButton>
+            <UButton type="submit" size="sm" :loading="creating">Add Subscription</UButton>
           </div>
         </form>
       </template>
@@ -1021,52 +1023,52 @@ onBeforeUnmount(() => {
 
     <UModal v-model:open="detailOpen" title="Edit Subscription" class="bp-modal-form">
       <template #body>
-        <form v-if="selectedSubscription" class="space-y-4" @submit.prevent="saveDetail">
+        <form v-if="selectedSubscription" class="space-y-3" @submit.prevent="saveDetail">
           <UFormField label="Name" required>
-            <UInput v-model="detailForm.name" />
+            <UInput v-model="detailForm.name" size="sm" />
           </UFormField>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Amount" required>
-              <UInput v-model.number="detailForm.amount" type="number" step="0.01" min="0.01" />
+              <UInput v-model.number="detailForm.amount" size="sm" type="number" step="0.01" min="0.01" />
             </UFormField>
             <UFormField label="Frequency" required>
-              <USelect v-model="detailForm.frequency" :items="frequencyOptions" />
+              <USelect v-model="detailForm.frequency" size="sm" :items="frequencyOptions" />
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-1 gap-4">
+          <div class="grid grid-cols-1 gap-3">
             <UFormField label="Account">
-              <USelect v-model="detailForm.accountId" :items="accountOptions" />
+              <USelect v-model="detailForm.accountId" size="sm" :items="accountOptions" />
             </UFormField>
             <UFormField label="Category">
-              <USelect v-model="detailForm.categoryId" :items="categoryOptions" />
+              <USelect v-model="detailForm.categoryId" size="sm" :items="categoryOptions" />
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Status">
-              <USelect v-model="detailForm.status" :items="statusOptions" />
+              <USelect v-model="detailForm.status" size="sm" :items="statusOptions" />
             </UFormField>
 
             <UFormField label="Next Billing Date">
-              <UInput v-model="detailForm.nextBilling" type="date" />
+              <UInput v-model="detailForm.nextBilling" size="sm" type="date" />
             </UFormField>
           </div>
 
           <UFormField label="Notes">
-            <UTextarea v-model="detailForm.notes" :rows="3" />
+            <UTextarea v-model="detailForm.notes" :rows="2" />
           </UFormField>
 
           <p v-if="detailError" class="text-sm text-red-500">{{ detailError }}</p>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <UButton type="button" color="error" variant="outline" :loading="deleting" @click="deleteSelectedSubscription">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <UButton type="button" color="error" size="sm" variant="outline" :loading="deleting" @click="deleteSelectedSubscription">
               Delete
             </UButton>
             <div class="flex items-center gap-2">
-              <UButton type="button" variant="outline" color="neutral" @click="detailOpen = false">Cancel</UButton>
-              <UButton type="submit" :loading="savingDetail">Save Changes</UButton>
+              <UButton type="button" size="sm" variant="outline" color="neutral" @click="detailOpen = false">Cancel</UButton>
+              <UButton type="submit" size="sm" :loading="savingDetail">Save Changes</UButton>
             </div>
           </div>
         </form>

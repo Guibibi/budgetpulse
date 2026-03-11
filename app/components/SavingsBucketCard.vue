@@ -72,34 +72,34 @@ function formatMoney(value: number) {
 <template>
   <button
     type="button"
-    class="w-full text-left rounded-xl border p-4 bg-white dark:bg-gray-900 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(217,119,6,0.18)]"
+    class="bp-soft-card w-full text-left !p-3 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(217,119,6,0.18)]"
     :class="bucket.status === 'completed'
-      ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/20'
-      : 'border-gray-200 dark:border-gray-800 hover:border-amber-300 dark:hover:border-amber-800'"
+      ? 'border-emerald-800/70 bg-emerald-950/20'
+      : 'hover:border-amber-600/70'"
     @click="emit('open')"
   >
     <div class="flex items-center justify-between gap-2">
-      <p class="text-base font-semibold text-gray-900 dark:text-white truncate">
+      <p class="truncate text-[0.92rem] font-semibold text-gray-100">
         <span class="mr-2">{{ bucket.icon || '🎯' }}</span>{{ bucket.name }}
       </p>
-      <span class="text-sm font-semibold text-gray-600 dark:text-gray-300">{{ Math.round(bucket.progress) }}%</span>
+      <span class="text-[0.78rem] font-semibold text-gray-300">{{ Math.round(bucket.progress) }}%</span>
     </div>
 
-    <div class="mt-3 h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+    <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-800">
       <div class="h-full transition-all duration-500" :style="{ width: progressWidth, backgroundColor: progressColor }" />
     </div>
 
-    <p class="mt-3 text-sm font-medium text-gray-700 dark:text-gray-200">
+    <p class="mt-2 text-[0.82rem] font-medium text-gray-200">
       {{ formatMoney(bucket.currentAmount) }} / {{ formatMoney(bucket.targetAmount) }}
     </p>
 
-    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+    <p class="mt-0.5 text-[0.69rem] text-gray-500">
       {{ formatMoney(bucket.monthlyContribution) }}/mo
       <template v-if="etaLabel"> • ETA {{ etaLabel }}</template>
       <template v-else-if="bucket.status === 'completed'"> • Goal reached</template>
     </p>
 
-    <p class="mt-2 text-xs font-medium flex items-center gap-1" :class="pace.classes">
+    <p class="mt-1 text-[0.69rem] font-medium flex items-center gap-1" :class="pace.classes">
       <span class="inline-block h-2 w-2 rounded-full" :class="pace.dot" />
       {{ pace.label }}
     </p>

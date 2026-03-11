@@ -257,7 +257,7 @@ onMounted(async () => {
 }
 
 .bp-shell-row-main {
-  min-height: 3.6rem;
+  min-height: 3.3rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -265,7 +265,7 @@ onMounted(async () => {
 }
 
 .bp-shell-row-secondary {
-  min-height: 2.7rem;
+  min-height: 2.45rem;
   display: flex;
   align-items: center;
   border-top: 1px solid color-mix(in oklch, var(--color-gray-300) 10%, transparent);
@@ -316,7 +316,7 @@ onMounted(async () => {
 }
 
 .bp-primary-link {
-  padding: 0.42rem 0.62rem;
+  padding: 0.34rem 0.56rem;
   border-radius: 0.52rem;
   font-size: 0.72rem;
   font-weight: 610;
@@ -346,7 +346,7 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.34rem 0.56rem;
+  padding: 0.28rem 0.5rem;
   border-radius: 0.48rem;
   font-size: 0.72rem;
   color: var(--color-gray-400);
@@ -380,7 +380,7 @@ onMounted(async () => {
   border-radius: 0.62rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 89%, var(--color-primary-900) 8%);
-  padding: 0.2rem 0.4rem;
+  padding: 0.14rem 0.34rem;
 }
 
 .bp-user-name {
@@ -459,12 +459,7 @@ onMounted(async () => {
   border-top-right-radius: 1rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
   border-bottom: 0;
-  background:
-    linear-gradient(
-      168deg,
-      color-mix(in oklch, var(--color-gray-950) 92%, black),
-      color-mix(in oklch, var(--color-gray-900) 86%, var(--color-primary-900) 9%)
-    );
+  background: color-mix(in oklch, var(--color-gray-900) 89%, var(--color-primary-900) 11%);
   padding: 1rem 1rem calc(1.1rem + env(safe-area-inset-bottom));
 }
 

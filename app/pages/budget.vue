@@ -280,7 +280,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--wide space-y-6">
+  <div class="bp-page-shell bp-page-shell--wide space-y-4">
     <BpPanelSection>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
@@ -288,26 +288,28 @@ onMounted(() => {
             icon="i-heroicons-chevron-left"
             variant="outline"
             color="neutral"
+            size="sm"
             @click="currentMonth = shiftMonth(currentMonth, -1)"
           />
           <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-gray-100">{{ formatMonthLabel(currentMonth) }}</h1>
+            <h1 class="text-xl font-semibold tracking-tight text-gray-100">{{ formatMonthLabel(currentMonth) }}</h1>
             <p class="text-sm text-gray-400">Plan intentionally, then track calmly.</p>
           </div>
           <UButton
             icon="i-heroicons-chevron-right"
             variant="outline"
             color="neutral"
+            size="sm"
             @click="currentMonth = shiftMonth(currentMonth, 1)"
           />
         </div>
 
-        <UButton icon="i-heroicons-cog-6-tooth" variant="soft" @click="setupOpen = true">
+        <UButton icon="i-heroicons-cog-6-tooth" size="sm" variant="soft" @click="setupOpen = true">
           Edit Monthly Budgets
         </UButton>
       </div>
 
-      <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         <BpMetricChip label="Budgeted" value-class="text-gray-100">
           {{ formatMoney(summary?.totalBudgeted ?? 0) }}
         </BpMetricChip>
@@ -343,7 +345,7 @@ onMounted(() => {
 
     <div
       v-if="summary && summary.uncategorizedCount > 0 && showUncategorizedAlert"
-      class="bp-accent-notice flex flex-wrap items-center justify-between gap-2 rounded-lg p-3"
+      class="bp-accent-notice flex flex-wrap items-center justify-between gap-2 rounded-lg p-2.5"
     >
       <p class="text-sm text-amber-100">
         {{ summary.uncategorizedCount }} uncategorized transaction{{ summary.uncategorizedCount > 1 ? 's' : '' }}
@@ -359,20 +361,20 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="noBudgetsSet" class="bp-surface-panel bp-accent-rail rounded-lg p-5">
-      <h2 class="text-lg font-semibold text-gray-100">Set your first monthly budgets</h2>
+    <div v-if="noBudgetsSet" class="bp-surface-panel bp-accent-rail rounded-lg p-3">
+      <h2 class="text-base font-semibold text-gray-100">Set your first monthly budgets</h2>
       <p class="mt-1 text-sm text-gray-400">
         Add target amounts by category so you can compare planned spending with actual spending.
       </p>
-      <UButton class="mt-3" @click="setupOpen = true">
+      <UButton class="mt-3" size="sm" @click="setupOpen = true">
         Start Budget Setup
       </UButton>
     </div>
 
     <BpPanelSection>
-      <h2 class="mb-3 text-lg font-semibold text-gray-100">Essential</h2>
+      <h2 class="mb-2 text-base font-semibold text-gray-100">Essential</h2>
       <div v-if="budgetedEssential.length === 0" class="text-sm text-gray-400">No essential categories have a budget yet.</div>
-      <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div v-else class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         <button
           v-for="category in budgetedEssential"
           :key="category.id"
@@ -404,9 +406,9 @@ onMounted(() => {
     </BpPanelSection>
 
     <BpPanelSection>
-      <h2 class="mb-3 text-lg font-semibold text-gray-100">Discretionary</h2>
+      <h2 class="mb-2 text-base font-semibold text-gray-100">Discretionary</h2>
       <div v-if="budgetedDiscretionary.length === 0" class="text-sm text-gray-400">No discretionary categories have a budget yet.</div>
-      <div v-else class="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div v-else class="grid grid-cols-1 gap-2.5 md:grid-cols-2">
         <button
           v-for="category in budgetedDiscretionary"
           :key="category.id"
@@ -440,21 +442,21 @@ onMounted(() => {
     <BpPanelSection>
       <button
         type="button"
-        class="flex w-full items-center justify-between rounded-lg border border-dashed border-gray-700 p-3"
+        class="flex w-full items-center justify-between rounded-lg border border-dashed border-gray-700 p-2.5"
         @click="showUnbudgeted = !showUnbudgeted"
       >
         <span class="font-medium text-gray-100">Spending Without a Budget</span>
         <span class="text-sm text-gray-500">{{ showUnbudgeted ? 'Hide' : 'Show' }}</span>
       </button>
 
-      <div v-if="showUnbudgeted" class="mt-3 space-y-2">
+      <div v-if="showUnbudgeted" class="mt-2.5 space-y-2">
         <div v-if="unbudgetedSpent.length === 0" class="text-sm text-gray-400">
           No unbudgeted spending this month.
         </div>
         <div
           v-for="category in unbudgetedSpent"
           :key="category.id"
-          class="flex items-center justify-between gap-2 rounded-lg border border-gray-700 bg-gray-900/60 p-3"
+          class="flex items-center justify-between gap-2 rounded-lg border border-gray-700 bg-gray-900/60 p-2.5"
         >
           <div>
             <p class="font-medium text-gray-100">
@@ -469,13 +471,13 @@ onMounted(() => {
 
     <UCard class="bp-surface-panel bp-accent-rail">
       <div class="flex items-center justify-between mb-2">
-        <h2 class="text-lg font-semibold text-gray-100">Budget vs Actual Trend</h2>
+        <h2 class="text-base font-semibold text-gray-100">Budget vs Actual Trend</h2>
         <span class="text-xs text-gray-500">Last 6 months</span>
       </div>
-      <div v-if="historyLoading" class="h-64 animate-pulse rounded bg-gray-800" />
+      <div v-if="historyLoading" class="h-56 animate-pulse rounded bg-gray-800" />
       <div v-else-if="history.length === 0" class="text-sm text-gray-400">Need more history before we can show a trend.</div>
       <ClientOnly v-else>
-        <div class="h-72">
+        <div class="h-60">
           <BudgetTrendChart :data="chartData" :options="chartOptions" />
         </div>
       </ClientOnly>

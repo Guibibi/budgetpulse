@@ -270,9 +270,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--compact space-y-8">
+  <div class="bp-page-shell bp-page-shell--compact space-y-4">
     <!-- Pulse section -->
-    <div class="bp-motion-reveal flex flex-col items-center pt-4 pb-2" style="--bp-enter-delay: 20ms">
+    <div class="bp-motion-reveal flex flex-col items-center pt-2 pb-1" style="--bp-enter-delay: 20ms">
       <PulseNumber
         v-if="pulseData"
         :pulse="pulseData.pulse"
@@ -281,18 +281,19 @@ onMounted(async () => {
         :loading="pulsePending"
       />
       <div v-else-if="pulsePending" class="flex flex-col items-center">
-        <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 animate-pulse" />
+        <div class="h-52 w-52 rounded-full bg-gray-800 animate-pulse" />
         <p class="mt-3 text-xs text-gray-400">Calculating your Pulse...</p>
       </div>
       <div v-else class="flex flex-col items-center">
-        <div class="w-56 h-56 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+        <div class="flex h-52 w-52 items-center justify-center rounded-full bg-gray-800">
           <p class="text-gray-400 text-sm text-center px-4">Add a checking account in Settings to calculate your Pulse.</p>
         </div>
       </div>
       <UButton
-        class="mt-4 bp-quiet-action"
+        class="mt-3 bp-quiet-action"
         color="primary"
         variant="soft"
+        size="sm"
         icon="i-heroicons-sparkles"
         @click="impulseCheck.openModal()"
       >
@@ -303,12 +304,12 @@ onMounted(async () => {
     <!-- Household snapshot -->
     <div
       v-if="hasPartner"
-      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bp-surface-panel rounded-xl p-2.5"
       style="--bp-enter-delay: 90ms"
     >
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Household</h2>
-        <NuxtLink to="/household" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-gray-100">Household</h2>
+        <NuxtLink to="/household" class="text-sm text-primary-300 hover:underline">
           View household details →
         </NuxtLink>
       </div>
@@ -317,25 +318,25 @@ onMounted(async () => {
         <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
       <div v-else-if="householdSummary" class="space-y-2">
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+        <p class="text-sm text-gray-300">
           Combined pulse:
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(householdSummary.combinedPulse) }}</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(householdSummary.combinedPulse) }}</span>
         </p>
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+        <p class="text-sm text-gray-300">
           Shared expenses this month:
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(householdSummary.sharedExpensesThisMonth.total) }}</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(householdSummary.sharedExpensesThisMonth.total) }}</span>
         </p>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
+        <p class="text-xs text-gray-500">
           {{ householdCoverageText }}
         </p>
       </div>
     </div>
 
     <!-- Budget snapshot -->
-    <div class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4" style="--bp-enter-delay: 130ms">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Budget Snapshot</h2>
-        <NuxtLink to="/budget" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+    <div class="bp-motion-reveal bp-snapshot-panel bp-surface-panel rounded-xl p-2.5" style="--bp-enter-delay: 130ms">
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-gray-100">Budget Snapshot</h2>
+        <NuxtLink to="/budget" class="text-sm text-primary-300 hover:underline">
           Open monthly budget →
         </NuxtLink>
       </div>
@@ -352,16 +353,16 @@ onMounted(async () => {
           :key="category.id"
           class="bp-inline-row py-2 flex items-center justify-between gap-2"
         >
-          <p class="text-sm font-medium text-gray-900 dark:text-white">
+          <p class="text-sm font-medium text-gray-100">
             <span v-if="category.icon" class="mr-1">{{ category.icon }}</span>{{ category.name }}
           </p>
-          <p class="text-sm text-gray-600 dark:text-gray-300">
+          <p class="text-sm text-gray-300">
             {{ formatMoney(category.spent) }} / {{ formatMoney(category.budgetAmount) }}
             ({{ Math.round(category.percentUsed) }}%)
           </p>
         </div>
       </div>
-      <p v-else class="text-sm text-gray-500 dark:text-gray-400">
+      <p v-else class="text-sm text-gray-500">
         No category budgets yet. Add budgets to start tracking monthly limits.
       </p>
     </div>
@@ -369,12 +370,12 @@ onMounted(async () => {
     <!-- Savings snapshot -->
     <div
       v-if="showSavingsSnapshot"
-      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bp-surface-panel rounded-xl p-2.5"
       style="--bp-enter-delay: 170ms"
     >
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Savings Goals</h2>
-        <NuxtLink to="/savings" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-gray-100">Savings Goals</h2>
+        <NuxtLink to="/savings" class="text-sm text-primary-300 hover:underline">
           View all goals →
         </NuxtLink>
       </div>
@@ -387,23 +388,23 @@ onMounted(async () => {
           <div
             v-for="bucket in savingsSummary.topBuckets"
             :key="bucket.id"
-            class="bp-inline-row rounded-lg border border-gray-200 dark:border-gray-800 p-3"
+            class="bp-inline-row rounded-lg border border-gray-800 p-2.5"
           >
             <div class="flex items-center justify-between gap-2">
-              <p class="text-sm font-medium text-gray-900 dark:text-white truncate">
+              <p class="text-sm font-medium text-gray-100 truncate">
                 <span v-if="bucket.icon" class="mr-1">{{ bucket.icon }}</span>{{ bucket.name }}
               </p>
-              <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">{{ Math.round(bucket.progress) }}%</p>
+              <p class="text-xs font-semibold text-gray-300">{{ Math.round(bucket.progress) }}%</p>
             </div>
-            <div class="mt-2 h-1.5 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+            <div class="mt-2 h-1.5 rounded bg-gray-800 overflow-hidden">
               <div class="h-full bg-amber-500 transition-all duration-500" :style="{ width: `${bucket.progress}%` }" />
             </div>
           </div>
         </div>
 
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+        <p class="text-sm text-gray-300">
           Total saved:
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(savingsSummary.totalSaved) }}</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(savingsSummary.totalSaved) }}</span>
           / {{ formatMoney(savingsSummary.totalTarget) }}
         </p>
       </div>
@@ -412,12 +413,12 @@ onMounted(async () => {
     <!-- Debt snapshot -->
     <div
       v-if="showDebtSnapshot"
-      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bp-surface-panel rounded-xl p-2.5"
       style="--bp-enter-delay: 210ms"
     >
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Debt Snapshot</h2>
-        <NuxtLink to="/debt" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-gray-100">Debt Snapshot</h2>
+        <NuxtLink to="/debt" class="text-sm text-primary-300 hover:underline">
           Open debt plan →
         </NuxtLink>
       </div>
@@ -425,17 +426,17 @@ onMounted(async () => {
       <div v-if="secondarySnapshotsLoading || debtPending" class="space-y-2">
         <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
-      <div v-else-if="debtSummary" class="space-y-3">
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+      <div v-else-if="debtSummary" class="space-y-2.5">
+        <p class="text-sm text-gray-300">
           Total debt:
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(debtSummary.totalDebt) }}</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(debtSummary.totalDebt) }}</span>
           • Monthly interest:
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(debtSummary.monthlyInterestEstimate) }}</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(debtSummary.monthlyInterestEstimate) }}</span>
         </p>
-        <div class="h-2 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+        <div class="h-2 rounded bg-gray-800 overflow-hidden">
           <div class="h-full bg-emerald-500 transition-all duration-500" :style="{ width: `${debtProgress}%` }" />
         </div>
-        <p class="text-xs text-gray-500 dark:text-gray-400">
+        <p class="text-xs text-gray-500">
           {{ Math.round(debtProgress) }}% paid off from your tracked peak debt.
         </p>
       </div>
@@ -444,12 +445,12 @@ onMounted(async () => {
     <!-- Subscriptions snapshot -->
     <div
       v-if="showSubscriptionsSnapshot"
-      class="bp-motion-reveal bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-4"
+      class="bp-motion-reveal bp-snapshot-panel bp-surface-panel rounded-xl p-2.5"
       style="--bp-enter-delay: 250ms"
     >
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Subscriptions</h2>
-        <NuxtLink to="/subscriptions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+      <div class="mb-2.5 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-gray-100">Subscriptions</h2>
+        <NuxtLink to="/subscriptions" class="text-sm text-primary-300 hover:underline">
           View all subscriptions →
         </NuxtLink>
       </div>
@@ -457,10 +458,10 @@ onMounted(async () => {
       <div v-if="secondarySnapshotsLoading || subscriptionsPending" class="space-y-2">
         <div class="h-8 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
       </div>
-      <div v-else-if="subscriptionsSummary" class="space-y-3">
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+      <div v-else-if="subscriptionsSummary" class="space-y-2.5">
+        <p class="text-sm text-gray-300">
           You spend
-          <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(subscriptionsSummary.totalMonthly) }}/mo</span>
+          <span class="font-semibold text-gray-100">{{ formatMoney(subscriptionsSummary.totalMonthly) }}/mo</span>
           on subscriptions
           <span v-if="subscriptionsAttentionCount > 0" class="ml-1 text-amber-600 dark:text-amber-300">
             • {{ subscriptionsAttentionCount }} need attention
@@ -471,10 +472,10 @@ onMounted(async () => {
           <div
             v-for="subscription in subscriptionsSummary.topSubscriptions.slice(0, 3)"
             :key="subscription.id"
-            class="bp-inline-row rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2 flex items-center justify-between gap-2"
+            class="bp-inline-row flex items-center justify-between gap-2 rounded-lg border border-gray-800 px-2.5 py-1.5"
           >
-            <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ subscription.name }}</p>
-            <p class="text-sm text-gray-600 dark:text-gray-300 whitespace-nowrap">
+            <p class="truncate text-sm font-medium text-gray-100">{{ subscription.name }}</p>
+            <p class="whitespace-nowrap text-sm text-gray-300">
               {{ formatMoney(subscription.annualCost / 12) }}/mo
             </p>
           </div>
@@ -491,10 +492,10 @@ onMounted(async () => {
     </div>
 
     <!-- Quick action -->
-    <div class="bp-motion-reveal flex justify-center" style="--bp-enter-delay: 290ms">
+      <div class="bp-motion-reveal flex justify-center" style="--bp-enter-delay: 290ms">
       <UButton
         class="bp-quick-action"
-        size="lg"
+        size="sm"
         icon="i-heroicons-plus"
         @click="openAddTransactionModal"
       >
@@ -505,8 +506,8 @@ onMounted(async () => {
     <!-- Recent transactions -->
     <div class="bp-motion-reveal" style="--bp-enter-delay: 330ms">
       <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Recent Transactions</h2>
-        <NuxtLink to="/transactions" class="text-sm text-primary-600 dark:text-primary-400 hover:underline">
+        <h2 class="text-base font-semibold text-gray-100">Recent Transactions</h2>
+        <NuxtLink to="/transactions" class="text-sm text-primary-300 hover:underline">
           View all transactions
         </NuxtLink>
       </div>
@@ -521,15 +522,15 @@ onMounted(async () => {
 
       <div
         v-else-if="txData?.transactions?.length"
-        class="bp-snapshot-panel bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800"
+        class="bp-snapshot-panel bp-surface-panel rounded-xl divide-y divide-gray-800/80"
       >
         <div
           v-for="tx in txData.transactions"
           :key="tx.id"
-          class="bp-transaction-row flex items-center justify-between px-4 py-3"
+          class="bp-transaction-row flex items-center justify-between px-2.5 py-1.5"
         >
           <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium text-gray-900 dark:text-white truncate">{{ tx.description }}</p>
+            <p class="text-sm font-medium text-gray-100 truncate">{{ tx.description }}</p>
             <p class="text-xs text-gray-400">
               {{ formatDate(tx.date) }} · {{ tx.accountName }}
               <span v-if="tx.categoryName"> · {{ tx.categoryName }}</span>
@@ -544,17 +545,17 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-else class="bp-snapshot-panel bp-empty-surface bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-8 text-center">
-        <UIcon name="i-heroicons-banknotes" class="w-10 h-10 text-gray-300 dark:text-gray-700 mx-auto mb-2" />
-        <p class="text-sm text-gray-500 dark:text-gray-400">No transactions yet</p>
-        <p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Add your first transaction to start tracking your spending.</p>
+      <div v-else class="bp-snapshot-panel bp-empty-surface bp-surface-panel rounded-xl p-4 text-center">
+        <UIcon name="i-heroicons-banknotes" class="mx-auto mb-1.5 h-9 w-9 text-gray-500" />
+        <p class="text-sm text-gray-400">No transactions yet</p>
+        <p class="mt-1 text-xs text-gray-500">Add your first transaction to start tracking your spending.</p>
       </div>
     </div>
 
     <!-- Add Transaction Modal -->
     <UModal v-model:open="showAddModal" title="Add Transaction" class="bp-modal-form">
       <template #body>
-        <div v-if="transactionFormLoading" class="space-y-3 py-2">
+        <div v-if="transactionFormLoading" class="space-y-2 py-2">
           <div class="h-10 animate-pulse rounded bg-gray-800/80" />
           <div class="h-10 animate-pulse rounded bg-gray-800/80" />
           <div class="h-10 animate-pulse rounded bg-gray-800/80" />

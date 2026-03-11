@@ -539,68 +539,68 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="bp-page-shell bp-page-shell--wide space-y-6">
+  <div class="bp-page-shell bp-page-shell--wide space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Savings Buckets</h1>
-        <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">
+        <h1 class="text-xl font-semibold text-gray-100">Savings Buckets</h1>
+        <p class="mt-1 text-sm text-gray-400">
           You've saved {{ formatMoney(totalSaved) }} across {{ buckets.length }} goal{{ buckets.length === 1 ? '' : 's' }}.
         </p>
       </div>
-      <UButton icon="i-heroicons-plus" @click="createOpen = true">
+      <UButton size="sm" icon="i-heroicons-plus" @click="createOpen = true">
         New Bucket
       </UButton>
     </div>
 
     <UAlert v-if="errorMessage" color="error" :description="errorMessage" />
 
-    <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-      <p class="text-sm text-gray-600 dark:text-gray-300">
-        Monthly contributions: <span class="font-semibold text-gray-900 dark:text-white">{{ formatMoney(totalMonthlyContributions) }}/mo</span>
+    <div class="bp-surface-panel bp-accent-rail p-3 space-y-2">
+      <p class="text-sm text-gray-300">
+        Monthly contributions: <span class="font-semibold text-gray-100">{{ formatMoney(totalMonthlyContributions) }}/mo</span>
       </p>
-      <div class="h-3 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+      <div class="h-2.5 overflow-hidden rounded-full bg-gray-800">
         <div class="h-full bg-amber-500 transition-all duration-500" :style="{ width: `${overallProgress}%` }" />
       </div>
-      <p class="text-xs text-gray-500 dark:text-gray-400">
+      <p class="text-xs text-gray-500">
         {{ Math.round(overallProgress) }}% of {{ formatMoney(totalTarget) }} total targets funded.
       </p>
     </div>
 
-    <div v-if="loading" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div v-if="loading" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
       <div
         v-for="i in 6"
         :key="i"
-        class="h-44 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100 dark:bg-gray-800 animate-pulse"
+        class="h-36 rounded-lg border border-gray-800 bg-gray-800/70 animate-pulse"
       />
     </div>
 
     <div
       v-else-if="!hasBuckets"
-      class="rounded-xl border border-dashed border-amber-300 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/20 p-8 text-center"
+      class="bp-surface-panel bp-accent-rail rounded-xl border border-dashed border-amber-700/60 p-4 text-center"
     >
-      <UIcon name="i-heroicons-sparkles" class="w-10 h-10 mx-auto text-amber-500" />
-      <h2 class="mt-3 text-lg font-semibold text-gray-900 dark:text-white">Start saving for something you love</h2>
-      <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+      <UIcon name="i-heroicons-sparkles" class="mx-auto h-9 w-9 text-amber-400" />
+      <h2 class="mt-2 text-base font-semibold text-gray-100">Start saving for something you love</h2>
+      <p class="mt-1 text-sm text-gray-400">
         Create your first savings goal to start tracking progress.
       </p>
-      <UButton class="mt-4" icon="i-heroicons-plus" @click="createOpen = true">
+      <UButton class="mt-3" size="sm" icon="i-heroicons-plus" @click="createOpen = true">
         Create Bucket
       </UButton>
     </div>
 
     <template v-else>
       <section>
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Active Goals</h2>
-          <p class="text-xs text-gray-500 dark:text-gray-400">Drag cards to reorder priority</p>
+        <div class="mb-2.5 flex items-center justify-between">
+          <h2 class="text-base font-semibold text-gray-100">Active Goals</h2>
+          <p class="text-xs text-gray-500">Drag cards to reorder priority</p>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
           <div
             v-for="bucket in activeBuckets"
             :key="bucket.id"
             draggable="true"
-            class="space-y-2"
+            class="space-y-1.5"
             @dragstart="onDragStart(bucket.id)"
             @dragover.prevent
             @drop.prevent="reorderBefore(bucket.id)"
@@ -623,29 +623,29 @@ onMounted(async () => {
 
           <button
             type="button"
-            class="rounded-xl border-2 border-dashed border-amber-300 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20 p-6 text-left hover:border-amber-400 transition-colors"
+            class="rounded-lg border border-dashed border-amber-700/60 bg-amber-950/10 p-3 text-left transition-colors hover:border-amber-500/70"
             @click="createOpen = true"
             @dragover.prevent
             @drop.prevent="reorderToEnd"
           >
-            <UIcon name="i-heroicons-plus-circle" class="w-8 h-8 text-amber-600 dark:text-amber-400" />
-            <p class="mt-3 font-semibold text-gray-900 dark:text-white">New Bucket</p>
-            <p class="text-sm text-gray-600 dark:text-gray-300 mt-1">Add another goal and keep momentum.</p>
+            <UIcon name="i-heroicons-plus-circle" class="h-7 w-7 text-amber-400" />
+            <p class="mt-2 font-semibold text-gray-100">New Bucket</p>
+            <p class="mt-1 text-sm text-gray-400">Add another goal and keep momentum.</p>
           </button>
         </div>
       </section>
 
       <details
         v-if="completedBuckets.length > 0"
-        class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+        class="bp-surface-panel bp-accent-rail rounded-xl p-3"
       >
-        <summary class="cursor-pointer text-lg font-semibold text-gray-900 dark:text-white">
+        <summary class="cursor-pointer text-base font-semibold text-gray-100">
           Goals you've crushed ({{ completedBuckets.length }})
         </summary>
-        <div class="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          <div v-for="bucket in completedBuckets" :key="bucket.id" class="space-y-2">
+        <div class="mt-2.5 grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+          <div v-for="bucket in completedBuckets" :key="bucket.id" class="space-y-1.5">
             <SavingsBucketCard :bucket="bucket" @open="openBucketDetail(bucket.id)" />
-            <p class="text-xs text-gray-500 dark:text-gray-400 px-1">Completed {{ formatDate(bucket.completedAt) }}</p>
+            <p class="px-1 text-xs text-gray-500">Completed {{ formatDate(bucket.completedAt) }}</p>
           </div>
         </div>
       </details>
@@ -653,40 +653,40 @@ onMounted(async () => {
 
     <UModal v-model:open="createOpen" title="Create Savings Bucket" class="bp-modal-form">
       <template #body>
-        <div class="space-y-4">
+        <div class="space-y-3">
           <UFormField label="Name" required>
-            <UInput v-model="createForm.name" placeholder="e.g. PS6" />
+            <UInput v-model="createForm.name" size="sm" placeholder="e.g. PS6" />
           </UFormField>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-2 gap-2.5">
             <UFormField label="Icon">
-              <UInput v-model="createForm.icon" placeholder="🎮" />
+              <UInput v-model="createForm.icon" size="sm" placeholder="🎮" />
             </UFormField>
             <UFormField label="Color">
-              <UInput v-model="createForm.color" type="color" />
+              <UInput v-model="createForm.color" size="sm" type="color" />
             </UFormField>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-2 gap-2.5">
             <UFormField label="Target Amount ($)" required>
-              <UInput v-model.number="createForm.targetAmount" type="number" step="0.01" min="0.01" />
+              <UInput v-model.number="createForm.targetAmount" size="sm" type="number" step="0.01" min="0.01" />
             </UFormField>
             <UFormField label="Monthly Contribution ($)">
-              <UInput v-model.number="createForm.monthlyContribution" type="number" step="0.01" min="0" />
+              <UInput v-model.number="createForm.monthlyContribution" size="sm" type="number" step="0.01" min="0" />
             </UFormField>
           </div>
 
           <UFormField label="Target Date">
-            <UInput v-model="createForm.targetDate" type="date" />
+            <UInput v-model="createForm.targetDate" size="sm" type="date" />
           </UFormField>
 
           <p v-if="createError" class="text-sm text-red-500">{{ createError }}</p>
 
           <div class="flex justify-end gap-2">
-            <UButton variant="outline" color="neutral" @click="createOpen = false">
+            <UButton size="sm" variant="outline" color="neutral" @click="createOpen = false">
               Cancel
             </UButton>
-            <UButton :loading="creating" @click="createBucket">
+            <UButton size="sm" :loading="creating" @click="createBucket">
               Create Bucket
             </UButton>
           </div>
@@ -704,7 +704,7 @@ onMounted(async () => {
         </div>
       </template>
 
-      <div class="p-4 space-y-4">
+      <div class="p-3 space-y-2.5">
         <UAlert v-if="detailError" color="error" :description="detailError" />
 
         <div v-if="detailLoading && selectedBucket" class="space-y-2">
@@ -713,12 +713,12 @@ onMounted(async () => {
         </div>
 
         <template v-else-if="selectedBucket">
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
+          <div class="bp-soft-card space-y-2">
             <div class="flex items-center justify-between gap-2">
               <p class="text-sm text-gray-500">Progress</p>
-              <p class="text-sm font-semibold text-gray-900 dark:text-white">{{ Math.round(selectedBucket.progress) }}%</p>
+              <p class="text-sm font-semibold text-gray-100">{{ Math.round(selectedBucket.progress) }}%</p>
             </div>
-            <div class="h-2 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
+            <div class="h-2 overflow-hidden rounded bg-gray-800">
               <div
                 class="h-full transition-all"
                 :style="{
@@ -727,63 +727,64 @@ onMounted(async () => {
                 }"
               />
             </div>
-            <p class="text-sm text-gray-700 dark:text-gray-300">
+            <p class="text-sm text-gray-300">
               {{ formatMoney(selectedBucket.currentAmount) }} of {{ formatMoney(selectedBucket.targetAmount) }} saved
             </p>
-            <p class="text-xs text-gray-500 dark:text-gray-400">
+            <p class="text-xs text-gray-500">
               ETA: {{ selectedBucket.eta ? formatDate(selectedBucket.eta) : 'No projection yet' }}
               <template v-if="selectedBucket.targetDate"> • Target: {{ formatDate(selectedBucket.targetDate) }}</template>
             </p>
           </div>
 
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <h4 class="font-semibold text-gray-900 dark:text-white">Edit Bucket</h4>
+          <div class="bp-soft-card space-y-2.5">
+            <h4 class="text-sm font-semibold text-gray-100">Edit Bucket</h4>
 
             <UFormField label="Name" required>
-              <UInput v-model="editForm.name" />
+              <UInput v-model="editForm.name" size="sm" />
             </UFormField>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5">
               <UFormField label="Icon">
-                <UInput v-model="editForm.icon" />
+                <UInput v-model="editForm.icon" size="sm" />
               </UFormField>
               <UFormField label="Color">
-                <UInput v-model="editForm.color" type="color" />
+                <UInput v-model="editForm.color" size="sm" type="color" />
               </UFormField>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5">
               <UFormField label="Target ($)">
-                <UInput v-model.number="editForm.targetAmount" type="number" step="0.01" min="0.01" />
+                <UInput v-model.number="editForm.targetAmount" size="sm" type="number" step="0.01" min="0.01" />
               </UFormField>
               <UFormField label="Monthly ($)">
-                <UInput v-model.number="editForm.monthlyContribution" type="number" step="0.01" min="0" />
+                <UInput v-model.number="editForm.monthlyContribution" size="sm" type="number" step="0.01" min="0" />
               </UFormField>
             </div>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5">
               <UFormField label="Target Date">
-                <UInput v-model="editForm.targetDate" type="date" />
+                <UInput v-model="editForm.targetDate" size="sm" type="date" />
               </UFormField>
               <UFormField label="Status">
-                <USelect v-model="editForm.status" :items="statusOptions" />
+                <USelect v-model="editForm.status" size="sm" :items="statusOptions" />
               </UFormField>
             </div>
 
             <p v-if="saveBucketError" class="text-sm text-red-500">{{ saveBucketError }}</p>
 
-            <UButton :loading="savingBucket" @click="saveBucketChanges">
+            <UButton size="sm" :loading="savingBucket" @click="saveBucketChanges">
               Save Changes
             </UButton>
           </div>
 
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <h4 class="font-semibold text-gray-900 dark:text-white">Deposit or Withdraw</h4>
+          <div class="bp-soft-card space-y-2.5">
+            <h4 class="text-sm font-semibold text-gray-100">Deposit or Withdraw</h4>
 
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-2.5">
               <UFormField label="Type">
                 <USelect
                   v-model="transactionForm.type"
+                  size="sm"
                   :items="[
                     { label: 'Deposit', value: 'deposit' },
                     { label: 'Withdrawal', value: 'withdrawal' },
@@ -791,27 +792,27 @@ onMounted(async () => {
                 />
               </UFormField>
               <UFormField label="Amount ($)">
-                <UInput v-model.number="transactionForm.amount" type="number" step="0.01" min="0.01" />
+                <UInput v-model.number="transactionForm.amount" size="sm" type="number" step="0.01" min="0.01" />
               </UFormField>
             </div>
 
             <UFormField label="Date">
-              <UInput v-model="transactionForm.date" type="date" />
+              <UInput v-model="transactionForm.date" size="sm" type="date" />
             </UFormField>
 
             <UFormField label="Note">
-              <UInput v-model="transactionForm.note" placeholder="Optional note" />
+              <UInput v-model="transactionForm.note" size="sm" placeholder="Optional note" />
             </UFormField>
 
             <p v-if="transactionError" class="text-sm text-red-500">{{ transactionError }}</p>
 
-            <UButton :loading="postingTransaction" @click="submitTransaction">
+            <UButton size="sm" :loading="postingTransaction" @click="submitTransaction">
               Add Transaction
             </UButton>
           </div>
 
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <h4 class="font-semibold text-gray-900 dark:text-white">Milestones</h4>
+          <div class="bp-soft-card space-y-2.5">
+            <h4 class="text-sm font-semibold text-gray-100">Milestones</h4>
 
             <div class="grid grid-cols-2 gap-2">
               <div
@@ -819,14 +820,14 @@ onMounted(async () => {
                 :key="milestone.threshold"
                 class="rounded-md border px-3 py-2 text-sm"
                 :class="milestone.achieved
-                  ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/20'
-                  : 'border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/60'"
+                  ? 'border-emerald-800/70 bg-emerald-950/20'
+                  : 'border-gray-700/80 bg-gray-900/50'"
               >
-                <p class="font-medium text-gray-900 dark:text-white">
+                <p class="font-medium text-gray-100">
                   {{ milestone.threshold }}%
                   <span v-if="milestone.achieved">✓</span>
                 </p>
-                <p v-if="!milestone.achieved" class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                <p v-if="!milestone.achieved" class="mt-1 text-xs text-gray-500">
                   {{ formatMoney(milestone.remaining) }} to go
                 </p>
               </div>
@@ -834,29 +835,29 @@ onMounted(async () => {
 
             <p
               class="text-sm"
-              :class="nextMilestone ? 'text-gray-600 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400 font-medium'"
+              :class="nextMilestone ? 'text-gray-300' : 'font-medium text-emerald-300'"
             >
               {{ nextMilestoneMessage }}
             </p>
 
-            <p v-if="!nextMilestone" class="text-sm text-gray-600 dark:text-gray-300">
+            <p v-if="!nextMilestone" class="text-sm text-gray-300">
               You saved {{ formatMoney(selectedBucket.targetAmount) }} for your {{ selectedBucket.name }}! What's next?
             </p>
           </div>
 
-          <div class="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-3">
-            <h4 class="font-semibold text-gray-900 dark:text-white">Transactions</h4>
+          <div class="bp-soft-card space-y-2.5">
+            <h4 class="text-sm font-semibold text-gray-100">Transactions</h4>
 
             <p v-if="transactionsError" class="text-sm text-red-500">{{ transactionsError }}</p>
             <div v-else-if="transactionsLoading" class="space-y-2">
-              <div v-for="i in 4" :key="i" class="h-10 rounded bg-gray-100 dark:bg-gray-800 animate-pulse" />
+              <div v-for="i in 4" :key="i" class="h-9 rounded bg-gray-800/80 animate-pulse" />
             </div>
-            <div v-else-if="bucketTransactions.length === 0" class="text-sm text-gray-500 dark:text-gray-400">
+            <div v-else-if="bucketTransactions.length === 0" class="text-sm text-gray-500">
               No transactions yet.
             </div>
             <div
               v-else
-              class="divide-y divide-gray-100 dark:divide-gray-800"
+              class="divide-y divide-gray-800/80"
             >
               <div
                 v-for="tx in bucketTransactions"
@@ -864,12 +865,12 @@ onMounted(async () => {
                 class="py-2 flex items-center justify-between gap-2"
               >
                 <div class="min-w-0">
-                  <p class="text-sm text-gray-900 dark:text-white truncate">{{ tx.note || 'Savings movement' }}</p>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">{{ formatDate(tx.date) }}</p>
+                  <p class="truncate text-sm text-gray-100">{{ tx.note || 'Savings movement' }}</p>
+                  <p class="text-xs text-gray-500">{{ formatDate(tx.date) }}</p>
                 </div>
                 <span
                   class="text-sm font-semibold"
-                  :class="tx.amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'"
+                  :class="tx.amount >= 0 ? 'text-emerald-300' : 'text-red-400'"
                 >
                   {{ tx.amount >= 0 ? '+' : '' }}{{ formatMoney(tx.amount) }}
                 </span>
@@ -880,6 +881,7 @@ onMounted(async () => {
           <UButton
             color="error"
             variant="outline"
+            size="sm"
             icon="i-heroicons-trash"
             :loading="deletingBucket"
             @click="confirmDeleteSelectedBucket"

@@ -57,6 +57,13 @@
       "when": 1773194589640,
       "tag": "0007_dizzy_doomsday",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1773240920842,
+      "tag": "0008_slimy_boom_boom",
+      "breakpoints": true
     }
   ]
 }

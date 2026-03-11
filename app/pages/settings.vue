@@ -41,11 +41,11 @@
             <h2 class="section-title">Accounts</h2>
             <p class="section-copy">Add the checking, savings, and credit accounts your budget depends on.</p>
           </div>
-          <UButton icon="i-heroicons-plus" @click="openAddModal">Add Account</UButton>
+          <UButton icon="i-heroicons-plus" size="sm" @click="openAddModal">Add Account</UButton>
         </div>
 
         <UCard v-if="accounts.length === 0" class="settings-card">
-          <p class="text-center text-gray-500 py-4">No accounts yet. Add your first account to get started.</p>
+          <p class="py-3 text-center text-gray-500">No accounts yet. Add your first account to get started.</p>
         </UCard>
 
         <div v-else class="settings-table-shell">
@@ -126,6 +126,7 @@
                     <UFormField label="Name" class="household-name-field">
                       <UInput
                         v-model="householdNameDraft"
+                        size="sm"
                         class="flex-1"
                         :disabled="!isOwner"
                       />
@@ -177,6 +178,7 @@
                       <USelect
                         :model-value="account.visibility"
                         :items="visibilityOptions"
+                        size="sm"
                         :disabled="!account.isOwn"
                         class="w-40"
                         @update:model-value="onAccountVisibilityChange(account.id, $event)"
@@ -298,6 +300,7 @@
                         <USelect
                           v-model="splitGlobal.splitType"
                           :items="splitTypeOptions"
+                          size="sm"
                           aria-label="Global split default"
                           class="split-select"
                         />
@@ -305,6 +308,7 @@
                           <span>Owner</span>
                           <UInput
                             v-model.number="splitGlobal.customPercentage"
+                            size="sm"
                             type="number"
                             min="0"
                             max="100"
@@ -339,6 +343,7 @@
                           <div class="split-overrides__controls">
                             <UInput
                               v-model="splitOverrideSearch"
+                              size="sm"
                               class="split-overrides__search"
                               icon="i-heroicons-magnifying-glass-20-solid"
                               placeholder="Search categories"
@@ -362,6 +367,7 @@
                                 <USelect
                                   v-model="override.splitType"
                                   :items="splitTypeOptions"
+                                  size="sm"
                                   :aria-label="`${override.categoryName} split default`"
                                   class="split-select"
                                 />
@@ -369,6 +375,7 @@
                                   <span>Owner</span>
                                   <UInput
                                     v-model.number="override.customPercentage"
+                                    size="sm"
                                     type="number"
                                     min="0"
                                     max="100"
@@ -418,36 +425,38 @@
     <!-- Add / Edit Account Modal -->
     <UModal v-model:open="showModal" :title="editingAccount ? 'Edit Account' : 'Add Account'" class="bp-modal-form">
       <template #body>
-        <form class="space-y-4" @submit.prevent="submitAccount">
+        <form class="space-y-3" @submit.prevent="submitAccount">
           <UFormField label="Name" required>
-            <UInput v-model="form.name" placeholder="e.g. Chase Checking" />
+            <UInput v-model="form.name" size="sm" placeholder="e.g. Chase Checking" />
           </UFormField>
 
           <UFormField label="Type" required>
             <USelect
               v-model="form.type"
+              size="sm"
               :items="typeOptions"
               placeholder="Choose account type"
             />
           </UFormField>
 
           <UFormField label="Current Balance ($)">
-            <UInput v-model.number="form.balance" type="number" step="0.01" placeholder="0.00" />
+            <UInput v-model.number="form.balance" size="sm" type="number" step="0.01" placeholder="0.00" />
           </UFormField>
 
           <template v-if="form.type === 'credit_card'">
             <UFormField label="Credit Limit ($)">
-              <UInput v-model.number="form.creditLimit" type="number" step="0.01" placeholder="e.g. 5000.00" />
+              <UInput v-model.number="form.creditLimit" size="sm" type="number" step="0.01" placeholder="e.g. 5000.00" />
             </UFormField>
 
             <UFormField label="Interest Rate (% APR)">
-              <UInput v-model.number="form.interestRate" type="number" step="0.01" placeholder="e.g. 19.99" />
+              <UInput v-model.number="form.interestRate" size="sm" type="number" step="0.01" placeholder="e.g. 19.99" />
             </UFormField>
           </template>
 
           <UFormField label="Visibility">
             <USelect
               v-model="form.visibility"
+              size="sm"
               :items="visibilityOptions"
             />
           </UFormField>
@@ -455,8 +464,8 @@
           <p v-if="formError" class="text-red-500 text-sm">{{ formError }}</p>
 
           <div class="flex justify-end gap-2 pt-2">
-            <UButton type="button" variant="outline" @click="closeModal">Cancel</UButton>
-            <UButton type="submit" :loading="submitting">
+            <UButton type="button" size="sm" variant="outline" @click="closeModal">Cancel</UButton>
+            <UButton type="submit" size="sm" :loading="submitting">
               {{ editingAccount ? 'Save Changes' : 'Add Account' }}
             </UButton>
           </div>
@@ -475,8 +484,8 @@
         </p>
         <p v-if="deleteError" class="mt-2 text-red-500 text-sm">{{ deleteError }}</p>
         <div class="flex justify-end gap-2 mt-4">
-          <UButton variant="outline" @click="showDeleteModal = false">Cancel</UButton>
-          <UButton color="error" :loading="deleting" @click="deleteAccount">Delete</UButton>
+          <UButton size="sm" variant="outline" @click="showDeleteModal = false">Cancel</UButton>
+          <UButton size="sm" color="error" :loading="deleting" @click="deleteAccount">Delete</UButton>
         </div>
       </template>
     </UModal>
@@ -506,13 +515,14 @@
             <UFormField label="Setup Token">
               <UInput
                 v-model="setupToken"
+                size="sm"
                 type="password"
                 placeholder="Paste your SimpleFIN setup token"
               />
             </UFormField>
             <p v-if="claimError" class="text-red-500 text-sm">{{ claimError }}</p>
             <div class="flex justify-end">
-              <UButton :loading="claiming" @click="claimToken">Connect</UButton>
+              <UButton size="sm" :loading="claiming" @click="claimToken">Connect</UButton>
             </div>
           </div>
           <div v-else class="sync-workflow">
@@ -534,12 +544,13 @@
             </p>
 
             <div class="sync-actions">
-              <UButton :loading="syncing" :disabled="syncing" icon="i-heroicons-arrow-path" @click="syncNow">
+              <UButton size="sm" :loading="syncing" :disabled="syncing" icon="i-heroicons-arrow-path" @click="syncNow">
                 Sync Transactions & Balances
               </UButton>
               <UButton
                 color="error"
                 variant="outline"
+                size="sm"
                 @click="confirmDisconnect"
               >
                 Disconnect
@@ -622,6 +633,7 @@
                     <USelect
                       :model-value="selectedMappingAccountId(sfAccount.id)"
                       :items="accountSelectOptions"
+                      size="sm"
                       placeholder="Select account"
                       class="sync-mapping-select"
                       :disabled="Boolean(mappingInProgress[sfAccount.id])"
@@ -678,10 +690,10 @@
           Add Category
         </UButton>
       </div>
-      <p class="text-sm text-gray-500 mb-5">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
+      <p class="text-sm text-gray-500 mb-3">Create category groups and sub-categories. Only leaf categories can be assigned to transactions.</p>
 
       <UCard class="settings-card categories-card">
-          <div v-if="categories.length === 0" class="text-sm text-gray-500 text-center py-4">
+          <div v-if="categories.length === 0" class="py-3 text-center text-sm text-gray-500">
           No categories yet. Add one to start organizing transactions.
           </div>
 
@@ -689,6 +701,7 @@
           <div class="categories-toolbar">
             <UInput
               v-model="categorySearch"
+              size="sm"
               class="categories-toolbar__search"
               icon="i-heroicons-magnifying-glass-20-solid"
               placeholder="Search categories or groups"
@@ -818,7 +831,7 @@
           <p class="section-copy">Create keyword rules that automatically categorize synced transactions.</p>
         </div>
       </div>
-      <p class="text-sm text-gray-500 mb-5">When a transaction description matches a rule pattern, it will be categorized automatically during sync.</p>
+      <p class="text-sm text-gray-500 mb-3">When a transaction description matches a rule pattern, it will be categorized automatically during sync.</p>
 
       <UCard class="settings-card">
         <UTable v-if="categorizationRules.length > 0" :data="categorizationRules" :columns="rulesColumns">
@@ -828,22 +841,23 @@
             </UButton>
           </template>
         </UTable>
-        <p v-else class="text-center text-gray-500 py-4 text-sm">No rules yet. Add one below.</p>
+        <p v-else class="py-3 text-center text-sm text-gray-500">No rules yet. Add one below.</p>
 
         <!-- Add rule form -->
-        <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+        <div class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
           <div class="flex flex-wrap items-end gap-3">
             <UFormField label="Pattern" class="flex-1 min-w-40">
-              <UInput v-model="newRule.pattern" placeholder="e.g. STARBUCKS" />
+              <UInput v-model="newRule.pattern" size="sm" placeholder="e.g. STARBUCKS" />
             </UFormField>
             <UFormField label="Category" class="flex-1 min-w-40">
               <USelect
                 v-model="newRule.categoryId"
+                size="sm"
                 :items="categorySelectOptions"
                 placeholder="Select category"
               />
             </UFormField>
-            <UButton :loading="addingRule" @click="addRule">Save Rule</UButton>
+            <UButton size="sm" :loading="addingRule" @click="addRule">Save Rule</UButton>
           </div>
           <p v-if="ruleError" class="text-red-500 text-sm mt-2">{{ ruleError }}</p>
         </div>
@@ -854,19 +868,20 @@
       <template #body>
         <form class="space-y-3" @submit.prevent="saveCategory">
           <UFormField label="Name" required>
-            <UInput v-model="categoryForm.name" placeholder="e.g. Restaurants" />
+            <UInput v-model="categoryForm.name" size="sm" placeholder="e.g. Restaurants" />
           </UFormField>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <UFormField label="Parent Group">
               <USelect
                 v-model="categoryForm.parentId"
+                size="sm"
                 :items="topLevelCategoryOptions"
                 :disabled="editingCategoryHasChildren"
               />
             </UFormField>
             <UFormField label="Budget ($/month)">
-              <UInput v-model.number="categoryForm.budgetAmount" type="number" min="0" step="0.01" />
+              <UInput v-model.number="categoryForm.budgetAmount" size="sm" type="number" min="0" step="0.01" />
             </UFormField>
           </div>
 
@@ -888,8 +903,8 @@
           <p v-if="categoryFormError" class="text-sm text-red-500">{{ categoryFormError }}</p>
 
           <div class="flex justify-end gap-2 pt-2">
-            <UButton type="button" variant="outline" @click="showCategoryModal = false">Cancel</UButton>
-            <UButton type="submit" :loading="savingCategory">Save Category</UButton>
+            <UButton type="button" size="sm" variant="outline" @click="showCategoryModal = false">Cancel</UButton>
+            <UButton type="submit" size="sm" :loading="savingCategory">Save Category</UButton>
           </div>
         </form>
       </template>
@@ -901,9 +916,9 @@
           Delete <strong>{{ deletingCategoryTarget?.name }}</strong>? This will remove the category from related transactions and rules.
         </p>
         <p v-if="categoryDeleteError" class="mt-2 text-sm text-red-500">{{ categoryDeleteError }}</p>
-        <div class="flex justify-end gap-2 mt-4">
-          <UButton variant="outline" @click="showCategoryDeleteModal = false">Cancel</UButton>
-          <UButton color="error" :loading="deletingCategory" @click="deleteCategory">Delete</UButton>
+        <div class="mt-3 flex justify-end gap-2">
+          <UButton size="sm" variant="outline" @click="showCategoryDeleteModal = false">Cancel</UButton>
+          <UButton size="sm" color="error" :loading="deletingCategory" @click="deleteCategory">Delete</UButton>
         </div>
       </template>
     </UModal>
@@ -915,9 +930,9 @@
           Disconnect SimpleFIN? Your existing transactions will stay, but future automatic sync will stop.
         </p>
         <p v-if="disconnectError" class="mt-2 text-red-500 text-sm">{{ disconnectError }}</p>
-        <div class="flex justify-end gap-2 mt-4">
-          <UButton variant="outline" @click="showDisconnectModal = false">Cancel</UButton>
-          <UButton color="error" :loading="disconnecting" @click="disconnect">Disconnect</UButton>
+        <div class="mt-3 flex justify-end gap-2">
+          <UButton size="sm" variant="outline" @click="showDisconnectModal = false">Cancel</UButton>
+          <UButton size="sm" color="error" :loading="disconnecting" @click="disconnect">Disconnect</UButton>
         </div>
       </template>
     </UModal>
@@ -926,7 +941,7 @@
       <template #body>
         <div class="space-y-3">
           <UFormField label="Partner Email">
-            <UInput v-model="inviteEmail" type="email" placeholder="partner@example.com" />
+            <UInput v-model="inviteEmail" size="sm" type="email" placeholder="partner@example.com" />
           </UFormField>
           <p v-if="inviteError" class="text-red-500 text-sm">{{ inviteError }}</p>
           <div v-if="latestInviteLink" class="rounded-lg bg-gray-50 dark:bg-gray-800 px-3 py-2">
@@ -937,8 +952,8 @@
             </div>
           </div>
           <div class="flex justify-end gap-2">
-            <UButton variant="outline" @click="showInviteModal = false">Close</UButton>
-            <UButton :loading="inviting" @click="sendInvite">Send Invite</UButton>
+            <UButton size="sm" variant="outline" @click="showInviteModal = false">Close</UButton>
+            <UButton size="sm" :loading="inviting" @click="sendInvite">Send Invite</UButton>
           </div>
         </div>
       </template>
@@ -2210,15 +2225,15 @@ watch(
 .settings-page {
   width: min(116rem, 100%);
   margin-inline: auto;
-  padding: clamp(1rem, 2vw, 2rem);
+  padding: clamp(0.64rem, 1.2vw, 1rem);
   display: grid;
-  gap: clamp(1.1rem, 1.6vw, 1.75rem);
+  gap: clamp(0.66rem, 1vw, 0.95rem);
 }
 
 .settings-hero {
   display: grid;
-  gap: 1rem;
-  padding: clamp(1rem, 1.6vw, 1.4rem);
+  gap: 0.6rem;
+  padding: clamp(0.68rem, 1vw, 0.9rem);
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 18%, transparent);
   border-radius: 1rem;
   background:
@@ -2257,12 +2272,12 @@ watch(
 .settings-metrics {
   margin: 0;
   display: grid;
-  gap: 0.65rem;
+  gap: 0.5rem;
   grid-template-columns: repeat(auto-fit, minmax(8.8rem, 1fr));
 }
 
 .settings-metric {
-  padding: 0.7rem 0.8rem;
+  padding: 0.48rem 0.58rem;
   border-radius: 0.8rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
   background: color-mix(in oklch, var(--color-gray-950) 72%, var(--color-primary-500) 9%);
@@ -2289,8 +2304,8 @@ watch(
   z-index: 2;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  padding: 0.6rem;
+  gap: 0.35rem;
+  padding: 0.38rem;
   border-radius: 0.85rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 20%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 88%, black);
@@ -2299,8 +2314,8 @@ watch(
 
 .settings-nav a {
   border-radius: 999px;
-  padding: 0.35rem 0.68rem;
-  font-size: 0.77rem;
+  padding: 0.3rem 0.56rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: color-mix(in oklch, var(--color-gray-300) 85%, var(--color-primary-200));
   text-decoration: none;
@@ -2314,16 +2329,16 @@ watch(
 
 .settings-sections {
   display: grid;
-  gap: clamp(1rem, 1.8vw, 1.5rem);
+  gap: clamp(0.68rem, 0.95vw, 0.9rem);
 }
 
 .settings-section {
-  padding: clamp(0.95rem, 1.8vw, 1.25rem);
+  padding: clamp(0.68rem, 0.95vw, 0.86rem);
   border-radius: 1rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 15%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 80%, black);
   display: grid;
-  gap: 0.8rem;
+  gap: 0.54rem;
   scroll-margin-top: 4.8rem;
   transition: border-color 160ms ease, background-color 160ms ease;
 }
@@ -2336,7 +2351,7 @@ watch(
 .section-header {
   display: flex;
   justify-content: space-between;
-  gap: 0.9rem;
+  gap: 0.7rem;
   align-items: flex-start;
   flex-wrap: wrap;
 }
@@ -2351,21 +2366,33 @@ watch(
 
 .section-title {
   margin: 0.18rem 0 0;
-  font-size: clamp(1.08rem, 1.35vw, 1.25rem);
+  font-size: clamp(1rem, 1.1vw, 1.14rem);
   line-height: 1.25;
 }
 
 .section-copy {
-  margin: 0.35rem 0 0;
+  margin: 0.24rem 0 0;
   max-width: 60ch;
   color: color-mix(in oklch, var(--color-gray-400) 92%, var(--color-primary-200));
-  font-size: 0.88rem;
+  font-size: 0.82rem;
 }
 
 .settings-card {
   border-radius: 0.95rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 72%, black);
+}
+
+.settings-card :deep([data-slot='header']) {
+  padding: 0.62rem 0.72rem;
+}
+
+.settings-card :deep([data-slot='body']) {
+  padding: 0.66rem 0.72rem;
+}
+
+.settings-card :deep([data-slot='footer']) {
+  padding: 0.56rem 0.72rem;
 }
 
 .sync-workspace-card {
@@ -2560,11 +2587,7 @@ watch(
   gap: 0.6rem;
   border-radius: 0.82rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
-  background: linear-gradient(
-    150deg,
-    color-mix(in oklch, var(--color-gray-900) 72%, black),
-    color-mix(in oklch, var(--color-gray-900) 56%, black)
-  );
+  background: color-mix(in oklch, var(--color-gray-900) 66%, black);
   padding: 0.72rem;
 }
 
@@ -2775,8 +2798,7 @@ watch(
   overflow: auto;
   border-radius: 0.9rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 14%, transparent);
-  background:
-    linear-gradient(0deg, color-mix(in oklch, var(--color-gray-950) 94%, black), color-mix(in oklch, var(--color-gray-900) 88%, black));
+  background: color-mix(in oklch, var(--color-gray-900) 90%, black);
 }
 
 .categories-table {
@@ -2945,7 +2967,7 @@ watch(
 }
 
 .settings-page :deep(thead th) {
-  padding-block: 0.85rem;
+  padding-block: 0.62rem;
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -2953,7 +2975,7 @@ watch(
 }
 
 .settings-page :deep(tbody td) {
-  padding-block: 0.78rem;
+  padding-block: 0.56rem;
   vertical-align: middle;
 }
 
@@ -2982,8 +3004,8 @@ watch(
 
 .split-panel {
   display: grid;
-  gap: 0.8rem;
-  padding: 0.75rem;
+  gap: 0.66rem;
+  padding: 0.62rem;
   border-radius: 0.85rem;
   border: 1px solid color-mix(in oklch, var(--color-gray-300) 16%, transparent);
   background: color-mix(in oklch, var(--color-gray-900) 68%, black);
@@ -3140,11 +3162,11 @@ watch(
 
 @media (max-width: 640px) {
   .settings-page {
-    padding-inline: 0.75rem;
+    padding-inline: 0.6rem;
   }
 
   .settings-section {
-    padding: 0.85rem;
+    padding: 0.72rem;
   }
 
   .settings-nav {

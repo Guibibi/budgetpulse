@@ -179,7 +179,7 @@ function formatMoney(value: number) {
     >
       <!-- Pulse circle -->
       <div
-        class="bp-pulse-orb relative flex flex-col items-center justify-center w-56 h-56 rounded-full ring-8"
+        class="bp-pulse-orb relative flex h-52 w-52 flex-col items-center justify-center rounded-full ring-8"
         :class="[ringClasses, bgClasses]"
       >
         <span class="bp-pulse-halo" aria-hidden="true" />
@@ -190,7 +190,7 @@ function formatMoney(value: number) {
           <p class="text-xs font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-1">
             You can spend
           </p>
-          <p class="bp-pulse-value text-4xl font-black leading-none" :class="[colorClasses, { 'bp-pulse-value--updated': pulseUpdated }]">
+          <p class="bp-pulse-value text-3xl font-black leading-none" :class="[colorClasses, { 'bp-pulse-value--updated': pulseUpdated }]">
             {{ formatMoney(animatedPulse) }}
           </p>
           <p class="text-xs font-medium text-gray-400 dark:text-gray-500 mt-2">
@@ -200,7 +200,7 @@ function formatMoney(value: number) {
       </div>
 
       <!-- Expand hint -->
-      <p class="mt-3 text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1">
+      <p class="mt-2.5 flex items-center gap-1 text-[0.68rem] text-gray-500">
         <UIcon name="i-heroicons-chevron-down" class="w-3 h-3 bp-pulse-chevron" :class="{ 'bp-pulse-chevron--open': isBreakdownOpen }" />
         {{ isBreakdownOpen ? 'Hide details' : 'See details' }}
       </p>
@@ -213,60 +213,60 @@ function formatMoney(value: number) {
       :data-open="isBreakdownOpen"
     >
       <div class="bp-breakdown-inner">
-        <div class="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-          <div class="divide-y divide-gray-100 dark:divide-gray-800">
-            <div class="flex justify-between items-center px-4 py-3">
-              <span class="text-sm text-gray-600 dark:text-gray-400">Checking balance</span>
-              <span class="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+        <div class="overflow-hidden rounded-xl border border-gray-800 bg-gray-900/60">
+          <div class="divide-y divide-gray-800/80">
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-xs text-gray-400">Checking balance</span>
+              <span class="text-xs font-semibold text-emerald-300">
                 +{{ formatMoney(breakdown.checkingBalance) }}
               </span>
             </div>
-            <div v-if="breakdown.upcomingBills > 0" class="flex justify-between items-center px-4 py-3">
-              <span class="text-sm text-gray-600 dark:text-gray-400">Upcoming bills (14 days)</span>
-              <span class="text-sm font-semibold text-red-500">-{{ formatMoney(breakdown.upcomingBills) }}</span>
+            <div v-if="breakdown.upcomingBills > 0" class="flex items-center justify-between px-3 py-2">
+              <span class="text-xs text-gray-400">Upcoming bills (14 days)</span>
+              <span class="text-xs font-semibold text-red-400">-{{ formatMoney(breakdown.upcomingBills) }}</span>
             </div>
-            <div v-if="breakdown.minDebtPayments > 0" class="flex justify-between items-center px-4 py-3 gap-3">
+            <div v-if="breakdown.minDebtPayments > 0" class="flex items-center justify-between gap-3 px-3 py-2">
               <div class="min-w-0">
-                <span class="text-sm text-gray-600 dark:text-gray-400">Minimum debt payments</span>
+                <span class="text-xs text-gray-400">Minimum debt payments</span>
                 <NuxtLink
                   v-if="breakdown.debtCardCount > 0"
                   to="/debt"
-                  class="block text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                  class="block text-[0.68rem] text-primary-300 hover:underline"
                 >
                   across {{ breakdown.debtCardCount }} card{{ breakdown.debtCardCount === 1 ? '' : 's' }}
                 </NuxtLink>
               </div>
-              <span class="text-sm font-semibold text-red-500">-{{ formatMoney(breakdown.minDebtPayments) }}</span>
+              <span class="text-xs font-semibold text-red-400">-{{ formatMoney(breakdown.minDebtPayments) }}</span>
             </div>
-            <div v-if="breakdown.savingsContributions > 0" class="flex justify-between items-center px-4 py-3 gap-3">
+            <div v-if="breakdown.savingsContributions > 0" class="flex items-center justify-between gap-3 px-3 py-2">
               <div class="min-w-0">
-                <span class="text-sm text-gray-600 dark:text-gray-400">Savings goals</span>
+                <span class="text-xs text-gray-400">Savings goals</span>
                 <NuxtLink
                   v-if="breakdown.savingsBucketCount > 0"
                   to="/savings"
-                  class="block text-xs text-primary-600 dark:text-primary-400 hover:underline"
+                  class="block text-[0.68rem] text-primary-300 hover:underline"
                 >
                   across {{ breakdown.savingsBucketCount }} goal{{ breakdown.savingsBucketCount === 1 ? '' : 's' }}
                 </NuxtLink>
               </div>
-              <span class="text-sm font-semibold text-amber-600 dark:text-amber-400">-{{ formatMoney(breakdown.savingsContributions) }}</span>
+              <span class="text-xs font-semibold text-amber-300">-{{ formatMoney(breakdown.savingsContributions) }}</span>
             </div>
-            <div v-if="breakdown.pendingTransactions > 0" class="flex justify-between items-center px-4 py-3">
-              <span class="text-sm text-gray-600 dark:text-gray-400">Pending transactions</span>
-              <span class="text-sm font-semibold text-orange-500">-{{ formatMoney(breakdown.pendingTransactions) }}</span>
+            <div v-if="breakdown.pendingTransactions > 0" class="flex items-center justify-between px-3 py-2">
+              <span class="text-xs text-gray-400">Pending transactions</span>
+              <span class="text-xs font-semibold text-orange-300">-{{ formatMoney(breakdown.pendingTransactions) }}</span>
             </div>
-            <div v-if="budgetStatus && budgetStatus.totalBudgeted > 0" class="flex justify-between items-center px-4 py-3">
-              <span class="text-sm text-gray-600 dark:text-gray-400">
+            <div v-if="budgetStatus && budgetStatus.totalBudgeted > 0" class="flex items-center justify-between px-3 py-2">
+              <span class="text-xs text-gray-400">
                 Monthly budget status
               </span>
-              <span class="text-sm font-semibold text-amber-700 dark:text-amber-400">
+              <span class="text-xs font-semibold text-amber-300">
                 {{ Math.round(budgetStatus.percentUsed) }}% used
                 ({{ formatMoney(budgetStatus.totalSpent) }} / {{ formatMoney(budgetStatus.totalBudgeted) }})
               </span>
             </div>
-            <div class="flex justify-between items-center px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
-              <span class="text-sm font-bold text-gray-900 dark:text-white">Your Pulse</span>
-              <span class="text-sm font-black" :class="colorClasses">{{ formatMoney(pulse) }}</span>
+            <div class="flex items-center justify-between bg-gray-900/80 px-3 py-2">
+              <span class="text-xs font-bold text-gray-100">Your Pulse</span>
+              <span class="text-xs font-black" :class="colorClasses">{{ formatMoney(pulse) }}</span>
             </div>
           </div>
         </div>

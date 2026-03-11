@@ -24,3 +24,15 @@ BudgetPulse is a personal companion, not a corporate banking tool. It speaks pla
 4. **Dark-native** — Design primarily for dark mode. Warm dark backgrounds (`#1a1410`-range) rather than cold grays. Light mode adapts from dark, not the other way around.
 5. **Breathing room** — Generous padding, clear section separation, whitespace as a design element. Never cramped. Data needs space to be readable.
 6. **Never flashy** — Keep visuals refined and controlled; avoid overly bright accents, loud gradients, or attention-grabbing effects that feel noisy.
+7. **Compact, not crowded** — Favor dense but breathable layouts: tighter vertical rhythm, smaller control heights, and reduced panel padding while preserving readability and calm.
+
+### Density Guidelines
+- **Compact by default**: Use tighter spacing tokens and smaller vertical gaps as the baseline for all pages.
+- **Panel rhythm**: Prefer panel/card padding in the `0.75rem`-`1rem` range unless content density requires more.
+- **Control sizing**: Keep form controls and action rows compact (`xs`/`sm` where appropriate), especially in repeated lists and modal forms.
+- **List efficiency**: Reduce row heights, intra-card gaps, and section margins to show more context per screen without introducing visual clutter.
+- **Consistency first**: Apply compactness uniformly across dashboard, setup, and modal surfaces so pages feel like one coherent system.
+- **Ledger-first density**: Transaction and settings-heavy surfaces should feel like a calm ledger: tight headers, compact filters, and data-first hierarchy.
+- **Target row cadence**: Favor desktop table/list rows in the ~`34px`-`40px` visual height range (including padding/borders); mobile rows can be slightly taller.
+- **Utility rail discipline**: Keep right-side summary rails narrow and scannable (`~16rem`-`18rem`) with concise labels and tabular numeric emphasis.
+- **Action hierarchy at small sizes**: Default repeated actions to `xs`/`sm`; reserve larger buttons for primary create/confirm actions only.

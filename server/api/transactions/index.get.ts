@@ -110,7 +110,8 @@ export default defineEventHandler(async (event) => {
   }
 
   if (search && typeof search === 'string' && search.trim() !== '') {
-    conditions.push(like(transactions.description, `%${search.trim()}%`))
+    const term = `%${search.trim()}%`
+    conditions.push(or(like(transactions.description, term), like(transactions.note, term))!)
   }
 
   const whereClause = and(...conditions)
