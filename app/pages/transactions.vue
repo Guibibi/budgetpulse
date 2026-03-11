@@ -221,31 +221,10 @@
                 </div>
               </template>
               <template #note-cell="{ row }">
-                <div v-if="editingNoteId === row.original.id" class="tx-note-inline" @click.stop>
-                  <UInput
-                    v-model="editingNoteValue"
-                    size="xs"
-                    class="tx-note-inline-input"
-                    placeholder="Add a note..."
-                    @keyup.enter="saveInlineNote(row.original)"
-                    @keyup.escape="cancelEditNote"
-                    @blur="saveInlineNote(row.original)"
-                  />
-                </div>
-                <button
-                  v-else
-                  type="button"
-                  class="tx-note-cell-btn"
-                  @click.stop="startEditNote(row.original)"
-                >
-                  <span v-if="row.original.note" class="tx-note-text" :title="row.original.note">
-                    {{ row.original.note }}
-                  </span>
-                  <span v-else class="tx-note-placeholder">
-                    <UIcon name="i-heroicons-pencil-square" class="h-3 w-3" />
-                    Add note
-                  </span>
-                </button>
+                <InlineNoteEditor
+                  :model-value="row.original.note"
+                  @update:model-value="(v) => handleNoteSave(row.original, v)"
+                />
               </template>
               <template #amount-cell="{ row }">
                 <span class="text-[0.9rem] font-semibold tabular-nums" :class="amountClass(row.original.amount)">
@@ -327,29 +306,13 @@
                       </button>
                       <p class="truncate font-medium text-gray-100" :title="tx.description">{{ tx.description }}</p>
                     </div>
-                    <div v-if="editingNoteId === tx.id" class="tx-note-inline mt-0.5" @click.stop>
-                      <UInput
-                        v-model="editingNoteValue"
-                        size="xs"
-                        class="tx-note-inline-input"
-                        placeholder="Add a note..."
-                        @keyup.enter="saveInlineNote(tx)"
-                        @keyup.escape="cancelEditNote"
-                        @blur="saveInlineNote(tx)"
-                      />
-                    </div>
-                    <button
-                      v-else
-                      type="button"
-                      class="tx-note-cell-btn mt-0.5"
-                      @click.stop="startEditNote(tx)"
-                    >
-                      <span v-if="tx.note" class="truncate text-xs text-gray-400">{{ tx.note }}</span>
-                      <span v-else class="tx-note-placeholder text-xs">
-                        <UIcon name="i-heroicons-pencil-square" class="h-3 w-3" />
-                        Add note
-                      </span>
-                    </button>
+                    <InlineNoteEditor
+                      :model-value="tx.note"
+                      button-class="tx-note-cell-btn mt-0.5"
+                      text-class="truncate text-xs text-gray-400"
+                      placeholder-extra-class="text-xs"
+                      @update:model-value="(v) => handleNoteSave(tx, v)"
+                    />
                     <div class="mt-1 flex flex-wrap items-center gap-2">
                       <UBadge :color="tx.amount >= 0 ? 'success' : 'warning'" size="xs" variant="soft">
                         {{ tx.amount >= 0 ? 'Inflow' : 'Outflow' }}
@@ -1107,32 +1070,9 @@ async function loadTransactions(page = currentPage.value) {
   }
 }
 
-const editingNoteId = ref<string | null>(null)
-const editingNoteValue = ref('')
-
-function startEditNote(tx: Transaction) {
-  editingNoteId.value = tx.id
-  editingNoteValue.value = tx.note ?? ''
-  nextTick(() => {
-    const input = document.querySelector<HTMLInputElement>('.tx-note-inline-input input')
-    input?.focus()
-  })
-}
-
-function cancelEditNote() {
-  editingNoteId.value = null
-  editingNoteValue.value = ''
-}
-
-async function saveInlineNote(tx: Transaction) {
-  const newNote = editingNoteValue.value.trim() || null
+async function handleNoteSave(tx: Transaction, newNote: string | null) {
   const oldNote = tx.note
-  if (newNote === oldNote) {
-    cancelEditNote()
-    return
-  }
   tx.note = newNote
-  cancelEditNote()
   try {
     await $fetch(`/api/transactions/${tx.id}`, {
       method: 'PUT',
