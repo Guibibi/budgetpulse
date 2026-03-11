@@ -18,6 +18,12 @@ logs
 .fleet
 .idea
 
+# Local SQLite data
+data/budget.db
+data/budget.db-shm
+data/budget.db-wal
+data/*.db-journal
+
 # Local env files
 .env
 .env.*
